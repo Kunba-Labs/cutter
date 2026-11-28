@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useStore, tryAct, fileUrl, fmtLong, FORMATS, TRANSITIONS, LOUDNESS, levelDb } from "../store.js";
 import { Panel, Btn, Check, Text, Seg, Dot, Brand, Confirm, I, useSize, Grip } from "../ui.jsx";
-import { templateSummary } from "./ImportProgress.jsx";
+import { templateSummary } from "./TemplatePick.jsx";
 
 const SECTIONS = [["general", "General"], ["engines", "Engines"], ["channels", "Channels"], ["templates", "Templates"], ["captions", "Captions"], ["music", "Music"], ["posters", "Posters"], ["mcp", "Claude and terminal"]];
 
@@ -95,7 +95,7 @@ export default function Settings({ go }) {
                   </div>
                 );
               })}
-              {askDisconnect && <Confirm text={`Disconnect ${askDisconnect.name}? Its scheduled posts wait until you connect again.`} yes="Disconnect" no="Keep" onYes={() => { tryAct("target_disconnect", { id: askDisconnect.id }, "Disconnected"); setAskDisconnect(null); }} onNo={() => setAskDisconnect(null)} />}
+              {askDisconnect && <Confirm text={`Disconnect ${askDisconnect.name}? Its confirmed posts fail until you connect again.`} yes="Disconnect" no="Keep" onYes={() => { tryAct("target_disconnect", { id: askDisconnect.id }, "Disconnected"); setAskDisconnect(null); }} onNo={() => setAskDisconnect(null)} />}
               {removeT && <Confirm text={`Remove ${removeT.name}? Posts already planned for it stay on the calendar and fail.`} yes="Remove" no="Keep" onYes={() => { tryAct("remove_target", { id: removeT.id }, "Removed"); setRemoveT(null); }} onNo={() => setRemoveT(null)} />}
               <Row label=""><a href="#" className="muted" onClick={(e) => { e.preventDefault(); setAdvanced(!advanced); }}>{advanced ? "Hide advanced" : "Advanced"}</a></Row>
               {advanced && <>

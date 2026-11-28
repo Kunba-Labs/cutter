@@ -51,6 +51,23 @@ Pro-editor panels on deep navy (#1A1D2A), 26 px header strips, sentence-case tit
 
 - Background music (same day): YouTube videos/playlists as sources, expanded and downloaded; per reel random (stable) / a specific track / none, own level. Default loudness raised from −14 to −11 LUFS, per reel overridable; "Apply to the queue" copies music and loudness to all reels.
 
+## Decisions 2026-11-28 (scheduling and templates, after a Codex UX review)
+
+Fixed without a question, as bugs: an empty "Post to" on a reel now means nowhere; "Confirm" waits for the post time on every target but YouTube; a post only goes to its own target; a new render keeps its planned posts; autofill takes approved reels only; an empty "Post at" stops autofill.
+
+Decided one by one with Waseem:
+
+- A post that is on YouTube sends title, caption and time edits to YouTube. Its target is fixed. Remove takes it out of Cuttar only, after a confirm. No delete call to YouTube (irreversible, scope unverified). Open: ⌘Z puts the row back, not the video.
+- Instagram, TikTok and Facebook posts turn "ready to upload" at their time, with Show file, Copy caption and Mark posted. They were "failed" with a retry that could not work.
+- Hand planning on Publish goes to the target chosen above "Unscheduled"; the list shows what that target still needs; cards and rows carry the target's name.
+- A planned post whose time passed reads "missed"; its main button is "Next free slot", "Post now" stays. "List" is "All dates". Not chosen: moving missed posts automatically.
+- One template picker on the import popup, Reels and Library. It applies at once when no reel is approved or rendered; otherwise "Apply to N reels…" with a confirm.
+- "Copy settings" ticks no longer change new reels by themselves; the tick "Also use for new reels without a template" does. Not chosen: dropping that inheritance for templates only.
+- Templates stay copies. After Save or Update a line says what changed and offers "Apply to this lecture…". Not chosen: live templates that restyle every lecture.
+- The lecture's auto-approve score shows beside every template picker and is cleared with "No template" or when the template is removed.
+
+Still open from the review: a template stores the logo, end card and caption style by reference, so a later change to those changes every reel on the template. The save hint does not say so yet.
+
 ## Open questions for Waseem
 
 - Waiting video: burned countdown (render on the day) vs live clock in OBS — default burned.

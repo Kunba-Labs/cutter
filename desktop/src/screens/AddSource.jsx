@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { tryAct, LANGS, useStore, getState } from "../store.js";
 import { Btn, Field, Check, Seg, I, Confirm } from "../ui.jsx";
-import { templateSummary } from "./ImportProgress.jsx";
+import { templateSummary } from "./TemplatePick.jsx";
 
 export default function AddSource({ onClose, go, onAdded }) {
   const settings = useStore((s) => s.settings);

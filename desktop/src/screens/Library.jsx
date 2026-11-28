@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore, tryAct, fileUrl, fmtLong, ago, STAGES, toast } from "../store.js";
 import { Panel, Btn, Dot, Bar, I, Brand, FileMark, useSize, Grip, Menu, Text } from "../ui.jsx";
+import TemplatePick from "./TemplatePick.jsx";
 
 export default function Library({ nav, go, query, setAdding }) {
   const [sz0, setsz0] = useSize("library.left", 220);
@@ -170,6 +171,7 @@ function SourceInfo({ x, s, go }) {
           <span>Folder</span><span className="ell">{x.folder}</span>
           {x.error && <><span>Error</span><span className="coral">{x.error}</span></>}
         </div>
+        <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}><TemplatePick s={s} src={x} /></div>
         <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 5 }}>
           {step("download", "Download", !!x.videoPath)}
           {step("transcribe", "Transcript", ["transcribed", "detecting", "review", "done"].includes(x.stage) || cands.length > 0)}

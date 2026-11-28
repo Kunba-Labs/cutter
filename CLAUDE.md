@@ -81,13 +81,18 @@ Data: `~/Library/Application Support/com.cuttar.desktop[.dev]/` — `cuttar.sqli
   the set, and cleared when poster cards take over. Length 0.5–10 s everywhere. `end_card.music`:
   music on under the card (default) or fading where it starts; `logo.on_end_card`: the logo overlay
   goes over the whole file instead of the reel only.
-- **New reels inherit the "Copy settings" ticks.** `settings.look_keys` (the ticks) + `look_from` (the
-  reel last copied from or ticked on); `add_candidate` and the find job run `Library::take_look`.
+- **New reels inherit the "Copy settings" ticks only when asked.** The ticks are local until "Copy";
+  `apply_look` with `forNew` (the tick "Also use for new reels without a template") writes
+  `settings.look_keys` + `look_from`, and "Stop" clears `look_from`. `add_candidate` and the find job run `Library::take_look`.
   Caption/title "None" lives in the template dropdowns (captions_on/title_on travel with style/hookStyle).
 - **Templates** (`templates` table): a named reel look (`lib::LOOK_KEYS`, everything `copy_look` knows,
   incl. `targets`: empty = every target, `["none"]` = post nowhere) + `auto_approve_score`. Saved from a reel
   (`save_template`, same name replaces). `source.template_id` beats `look_from` in `take_look`;
-  `settings.default_template` goes on every new lecture; `set_source_template` restyles its reels now.
+  `settings.default_template` goes on every new lecture. `set_source_template` sets it for new reels and,
+  unless `apply: false`, restyles the reels the lecture has; its approval threshold comes with the template and
+  goes to 0 with "No template" or `delete_template`. A template is a copy: saving over one changes new reels only.
+  `TemplatePick.jsx` is the one picker (import popup, Reels, Library): it applies at once when no reel is approved
+  or rendered, else waits for "Apply to N reels…" and its confirm; the lecture's own threshold sits beside it.
   The add sheet picks one; the import popup (`ImportProgress.jsx`, minimises into the status bar) shows the
   stages, the language heard (saved as soon as the sample says it) with override, and the template.
   `pipeline::set_stage` takes the user-editable fields from the current row: a job's copy is stale.
@@ -122,6 +127,14 @@ Data: `~/Library/Application Support/com.cuttar.desktop[.dev]/` — `cuttar.sqli
   A folder target copies file + cover + caption into a drop folder at post time; Instagram/TikTok/
   Facebook are "by hand" until an approved developer app exists. Watched channels (`channels`)
   are the ingest side and unrelated. `settings.cadence` is legacy, unused.
+- **A post is one render going to one target at one time.** It goes to its own target only (`target_for`: a
+  removed target fails the post). `confirm` queues a YouTube post at once and every other post at its time
+  (`pipeline::post_due`); `autofill` takes approved, undiscarded reels; a new render repoints the unposted posts of
+  the one it replaces. States: planned | confirmed | posting | ready | posted | failed. Instagram/TikTok/Facebook
+  end as `ready` (file + `caption-<kind>-<post>.txt`, then `mark_posted`); the UI derives "missed" (planned, time passed)
+  and offers "Next free slot". A post that is on YouTube sends title, caption and time changes there
+  (`youtube::update_video`), its target is fixed, and removing it leaves the video. The Publish screen plans by
+  hand to the target chosen above "Unscheduled".
 - **Undo is global and in the core.** `Library::dispatch` journals the first state of every row an
   action writes (thread-local, so worker writes never count; `jobs`/`renders` never), `undo` puts the
   last action's rows back. ⌘Z outside a text field (App.jsx). Only rows: files, queued jobs and posts

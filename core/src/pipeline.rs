@@ -580,6 +580,10 @@ fn render(lib: &Library, job: &Job) -> Result<Value, String> {
             }
             let _ = lib.db.lock().delete_where::<Render>("renders", |o| old.contains(&o.id));
             lib.put("renders", &r.id, &r.created_at, &r);
+            // A post waiting for a manual upload keeps its text beside the new file (a new title is a new folder).
+            for p in lib.all::<Post>("posts").into_iter().filter(|p| p.status == "ready" && p.render_id.as_ref() == Some(&r.id)) {
+                let _ = handoff_caption(lib, &p);
+            }
             if src.auto_schedule {
                 autofill(lib, 14);
             }
@@ -627,6 +631,36 @@ fn stamp_logo(lib: &Library, job: &Job) -> Result<Value, String> {
     Ok(json!({ "message": format!("logo on {}", file.display()) }))
 }
 
+/// What YouTube gets for a post: title (with the target's suffix), description (caption + the link
+/// back to the moment in the full lecture) and tags (the caption's hashtags).
+pub fn youtube_text(lib: &Library, p: &Post, auth: &crate::model::YoutubeAuth) -> (String, String, Vec<String>) {
+    let title = format!("{}{}", p.title.chars().take(95).collect::<String>(), auth.title_suffix);
+    let tags: Vec<String> = p.caption.split_whitespace().filter_map(|w| w.strip_prefix('#')).map(String::from).collect();
+    let moment = p.candidate_id.as_ref().and_then(|id| lib.get::<Candidate>("candidates", id)).and_then(|c| lib.get::<Source>("sources", &c.source_id)?.url.and_then(|u| youtube::moment_link(&u, c.start)));
+    let description = match moment {
+        Some(l) => format!("{}\n\nFull lecture: {l}", p.caption),
+        None => p.caption.clone(),
+    };
+    (title, description, tags)
+}
+
+/// The file a post sends: its reel's render, or its poster's story export.
+fn post_file(lib: &Library, p: &Post) -> Result<String, String> {
+    match (&p.render_id, &p.poster_id) {
+        (Some(r), _) => lib.get::<Render>("renders", r).map(|r| r.path).ok_or_else(|| "the render is gone".into()),
+        (None, Some(po)) => lib.get::<Poster>("posters", po).and_then(|p| p.outputs["story"].as_str().map(String::from)).ok_or_else(|| "export the poster first".into()),
+        _ => Err("nothing to post: render the reel first".into()),
+    }
+}
+
+/// The title and caption of a by-hand post as a text file beside its file, one per post
+/// (`caption-<kind>-<post>.txt`), so two posts of one reel never share a file.
+pub fn handoff_caption(lib: &Library, p: &Post) -> Result<PathBuf, String> {
+    let file = Path::new(&post_file(lib, p)?).with_file_name(format!("caption-{}-{}.txt", p.channel, p.id.chars().rev().take(6).collect::<String>().chars().rev().collect::<String>()));
+    std::fs::write(&file, format!("{}\n\n{}", p.title, p.caption)).map_err(|e| format!("caption file: {e}"))?;
+    Ok(file)
+}
+
 fn publish(lib: &Library, job: &Job) -> Result<Value, String> {
     let mut p: Post = lib.get("posts", &job.ref_id).ok_or("post is gone")?;
     if p.status == "posted" {
@@ -634,12 +668,9 @@ fn publish(lib: &Library, job: &Job) -> Result<Value, String> {
     }
     p.status = "posting".into();
     lib.save_post(&mut p);
-    let res: Result<String, String> = (|| {
-        let path = match (&p.render_id, &p.poster_id) {
-            (Some(r), _) => lib.get::<Render>("renders", r).map(|r| r.path).ok_or("the render is gone")?,
-            (None, Some(po)) => lib.get::<Poster>("posters", po).and_then(|p| p.outputs["story"].as_str().map(String::from)).ok_or("export the poster first")?,
-            _ => return Err("nothing to post: render the reel first".into()),
-        };
+    // Ok((where it went, by hand)): by hand = the file and caption are ready, the upload is the user's.
+    let res: Result<(String, bool), String> = (|| {
+        let path = post_file(lib, &p)?;
         let target = lib.target_for(&p).ok_or_else(|| format!("no {} target (Settings › Post to)", p.channel))?;
         match target.kind.as_str() {
             "youtube" => {
@@ -649,14 +680,7 @@ fn publish(lib: &Library, job: &Job) -> Result<Value, String> {
                 }
                 let publish_at = chrono::DateTime::parse_from_rfc3339(&p.scheduled_at).ok().filter(|t| *t > chrono::Utc::now() + chrono::Duration::minutes(2)).map(|t| t.to_rfc3339());
                 let jid = job.id.clone();
-                let title = format!("{}{}", p.title.chars().take(95).collect::<String>(), auth.title_suffix);
-                let tags: Vec<String> = p.caption.split_whitespace().filter_map(|w| w.strip_prefix('#')).map(String::from).collect();
-                // The Short links back to the full lecture at the moment the reel comes from.
-                let moment = p.candidate_id.as_ref().and_then(|id| lib.get::<Candidate>("candidates", id)).and_then(|c| lib.get::<Source>("sources", &c.source_id)?.url.and_then(|u| youtube::moment_link(&u, c.start)));
-                let description = match moment {
-                    Some(l) => format!("{}\n\nFull lecture: {l}", p.caption),
-                    None => p.caption.clone(),
-                };
+                let (title, description, tags) = youtube_text(lib, &p, &auth);
                 let id = youtube::upload(&auth, &youtube::Upload { path: Path::new(&path), title: &title, description: &description, tags: &tags, category_id: &auth.category_id, privacy: &auth.privacy, publish_at: publish_at.as_deref() }, |pr, m| lib.job_progress(&jid, pr, m))?;
                 // The chosen cover becomes the thumbnail; a refusal is logged, the post still counts.
                 if let Some(cover) = p.render_id.as_ref().and_then(|r| lib.get::<Render>("renders", r)).and_then(|r| r.cover_path).filter(|c| Path::new(c).exists()) {
@@ -666,7 +690,7 @@ fn publish(lib: &Library, job: &Job) -> Result<Value, String> {
                         lib.job_progress(&jid, 0.99, &format!("posted, thumbnail not set: {e}"));
                     }
                 }
-                Ok(id)
+                Ok((id, false))
             }
             "folder" => {
                 // The file, its cover and the caption land in the drop folder under the post's title.
@@ -683,14 +707,24 @@ fn publish(lib: &Library, job: &Job) -> Result<Value, String> {
                     let _ = std::fs::copy(&cover, dir.join(format!("{base}-cover.jpg")));
                 }
                 let _ = std::fs::write(dir.join(format!("{base}.txt")), format!("{}\n\n{}", p.title, p.caption));
-                Ok(dst.display().to_string())
+                Ok((dst.display().to_string(), false))
             }
-            // ponytail: TikTok and Meta need approved developer apps; until then the render sits in Finder with its caption.txt.
-            other => Err(format!("{other} is not linked yet. The file is ready at {path} with caption.txt beside it.")),
+            // ponytail: TikTok and Meta need approved developer apps; until then the post turns "ready":
+            // the file with this post's own title and caption beside it, and the user uploads it.
+            _ => {
+                handoff_caption(lib, &p)?;
+                Ok((path, true))
+            }
         }
     })();
     match res {
-        Ok(provider_id) => {
+        Ok((path, true)) => {
+            p.status = "ready".into();
+            p.error = None;
+            lib.save_post(&mut p);
+            Ok(json!({ "message": format!("ready to upload by hand: {path}") }))
+        }
+        Ok((provider_id, false)) => {
             p.status = "posted".into();
             p.provider_id = Some(provider_id.clone());
             p.error = None;
@@ -1047,4 +1081,40 @@ fn loudness(lib: &Library, job: &Job) -> Result<Value, String> {
     }
     lib.changed();
     Ok(json!({ "message": format!("{n} measured") }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_by_hand_post_turns_ready_and_follows_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path(), None).unwrap();
+        let file = |name: &str| { let p = dir.path().join(name); std::fs::write(&p, b"x").unwrap(); p.display().to_string() };
+        for (id, format) in [("r-reels", "reels"), ("r-tiktok", "tiktok")] {
+            lib.put("renders", id, id, &Render { id: id.into(), candidate_id: "c1".into(), format: format.into(), status: "done".into(), path: file(&format!("{format}.mp4")), ..Default::default() });
+        }
+        lib.put("candidates", "c1", "c1", &Candidate { id: "c1".into(), title: "Sabr".into(), ..Default::default() });
+        let target = |kind: &str| lib.dispatch("add_target", json!({ "kind": kind })).unwrap()["id"].as_str().unwrap().to_string();
+        let (insta, tiktok) = (target("instagram"), target("tiktok"));
+        let post = lib.dispatch("schedule", json!({ "candidateId": "c1", "targetId": insta, "at": now() })).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(lib.get::<Post>("posts", &post).unwrap().render_id.as_deref(), Some("r-reels"));
+        // Moved to TikTok: its kind and the TikTok file come along.
+        lib.dispatch("update_post", json!({ "id": post, "patch": { "targetId": tiktok, "caption": "Patience #sabr" } })).unwrap();
+        let p: Post = lib.get("posts", &post).unwrap();
+        assert_eq!((p.channel.as_str(), p.render_id.as_deref()), ("tiktok", Some("r-tiktok")));
+        // At its time: no upload exists, so the post is ready with its own caption beside the file.
+        publish(&lib, &Job { id: "j1".into(), ref_id: post.clone(), ..Default::default() }).unwrap();
+        assert_eq!(lib.get::<Post>("posts", &post).unwrap().status, "ready");
+        let text = || std::fs::read_to_string(handoff_caption(&lib, &lib.get::<Post>("posts", &post).unwrap()).unwrap()).unwrap();
+        assert!(text().contains("Patience #sabr"));
+        // Ready: an edit reaches the waiting text, the target is fixed.
+        lib.dispatch("update_post", json!({ "id": post, "patch": { "caption": "Shukr" } })).unwrap();
+        assert!(std::fs::read_to_string(dir.path().join(format!("caption-tiktok-{}.txt", &post[post.len() - 6..]))).unwrap().contains("Shukr"));
+        assert!(lib.dispatch("update_post", json!({ "id": post, "patch": { "targetId": insta } })).is_err());
+        lib.dispatch("mark_posted", json!({ "id": post })).unwrap();
+        assert!(lib.dispatch("mark_posted", json!({ "id": post })).is_err());
+        assert_eq!(lib.get::<Post>("posts", &post).unwrap().status, "posted");
+    }
 }

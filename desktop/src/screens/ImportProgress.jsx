@@ -1,22 +1,12 @@
 import { tryAct, LANGS } from "../store.js";
 import { Btn, Bar, Dot, Field, I } from "../ui.jsx";
+import TemplatePick from "./TemplatePick.jsx";
 
 const LANG_NAME = Object.fromEntries(LANGS);
 const STEPS = ["Download", "Transcribe", "Find reels", "Ready"];
 const STEP_OF = { added: 0, downloading: 0, downloaded: 0, transcribing: 1, transcribed: 1, detecting: 2, review: 3, done: 3 };
 // A failed lecture says only "failed": the step is the one whose job failed last.
 const JOB_STEP = { download: 0, redownload: 0, transcribe: 1, polish: 1, detect: 2 };
-
-/* One line on what a template does to a reel, for the pickers. */
-export function templateSummary(t, s) {
-  const r = t.reel || {};
-  const caps = r.captionsOn === false ? "no captions" : `${r.style || "default"} captions`;
-  const track = (s.tracks || []).find((x) => x.id === r.music);
-  const music = r.music === "none" ? "no music" : track ? track.title : `${r.music || "default"} music`;
-  const names = (r.targets || []).map((id) => (s.targets || []).find((x) => x.id === id)?.name).filter(Boolean);
-  const post = r.targets?.[0] === "none" ? "posts nowhere" : r.targets?.length ? `posts to ${names.join(", ") || "removed targets"}` : "posts everywhere";
-  return [caps, music, post, t.autoApproveScore > 0 ? `approves ≥ ${t.autoApproveScore}` : "you approve"].join(" · ");
-}
 
 /* A lecture on its way in: where it is, the language heard (override it), the template its reels get.
    Floats bottom right; minimised it is one line in the status bar, a click opens it again. */
@@ -62,14 +52,8 @@ export default function ImportProgress({ s, sourceId, min, setMin, onClose, go }
               {LANGS.map(([v, l]) => <option key={v} value={v}>{v === "auto" && heard ? `Auto · ${heard}` : l}</option>)}
             </select>
           </Field>
-          <Field label="Template">
-            <select className="input" value={src.templateId || ""} onChange={async (e) => { const ids = await tryAct("set_source_template", { id: src.id, templateId: e.target.value || null }); const stale = (ids || []).filter((id) => s.renders.some((r) => r.candidateId === id && r.status === "done") || s.jobs.some((j) => j.kind === "render" && j.refId === id && (j.status === "running" || j.status === "queued"))); if (stale.length) tryAct("render", { candidateIds: stale }, `Rendering ${stale.length} reels again`); }}>
-              <option value="">No template</option>
-              {(s.templates || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </Field>
         </div>
-        {(() => { const t = (s.templates || []).find((x) => x.id === src.templateId); return <span className="hint">{t ? templateSummary(t, s) : (s.templates || []).length ? "New reels take the last copied settings; reels already found keep theirs." : "Save a reel's settings as a template under Reels to start new lectures from it."}</span>; })()}
+        <TemplatePick s={s} src={src} />
         {src.videoPath && <span className="hint">Changing the language transcribes the lecture again.</span>}
         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
           {(reels > 0 || ready) && <Btn small primary onClick={() => { go("reels", { sourceId: src.id }); setMin(true); }}>Open reels</Btn>}

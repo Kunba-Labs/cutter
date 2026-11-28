@@ -98,6 +98,26 @@ pub fn set_privacy(auth: &YoutubeAuth, video_id: &str, privacy: &str) -> Result<
     }
 }
 
+/// Title, description and tags of a video Cuttar posted; with `publish_at` (RFC 3339) also the time
+/// YouTube makes it public (the video stays private until then).
+pub fn update_video(auth: &YoutubeAuth, video_id: &str, title: &str, description: &str, tags: &[String], publish_at: Option<&str>) -> Result<(), String> {
+    let access = access_token(auth)?;
+    let mut body = json!({ "id": video_id, "snippet": { "title": title, "description": description, "tags": tags, "categoryId": auth.category_id } });
+    if let Some(at) = publish_at {
+        body["status"] = json!({ "privacyStatus": "private", "publishAt": at, "selfDeclaredMadeForKids": false });
+    }
+    let r = agent()
+        .put(&format!("https://www.googleapis.com/youtube/v3/videos?part=snippet{}", if publish_at.is_some() { ",status" } else { "" }))
+        .set("Authorization", &format!("Bearer {access}"))
+        .send_json(body);
+    match r {
+        Ok(_) => Ok(()),
+        Err(ureq::Error::Status(403, _)) => Err("This login can only upload. Disconnect and connect the target again to allow changes.".into()),
+        Err(ureq::Error::Status(404, _)) => Err("YouTube no longer has this video.".into()),
+        Err(e) => Err(format!("YouTube did not take the change: {e}")),
+    }
+}
+
 /// The cover as the video's thumbnail (JPEG, at most 2 MB). Needs a phone-verified channel.
 pub fn set_thumbnail(auth: &YoutubeAuth, video_id: &str, jpeg: &Path) -> Result<(), String> {
     let access = access_token(auth)?;

@@ -177,7 +177,8 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 22px; 
 .day-head { height: 24px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; background: var(--head); font-size: 13px; color: var(--text-2); font-weight: 600; flex-shrink: 0; }
 .day.today .day-head { background: var(--sel); color: var(--accent-text); }
 .day-body { padding: 6px; display: flex; flex-direction: column; gap: 4px; flex-grow: 1; min-height: 60px; }
-.tiffany-text { color: var(--tiffany-text); }
+.tiffany-text { color: var(--tiffany-text); } .amber { color: var(--amber); }
+.post.ready, .post.missed { border-color: var(--amber); }
 .post.dragging { opacity: .4; }
 .cal-wrap { display: flex; flex-direction: column; flex-grow: 1; min-height: 0; }
 .cal-heads { display: flex; flex-shrink: 0; border-bottom: 1px solid var(--rule); }

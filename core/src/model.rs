@@ -224,7 +224,7 @@ pub struct Post {
     #[serde(default)]
     pub target_id: String,
     pub scheduled_at: String,
-    /// planned (auto-filled) | confirmed | posting | posted | failed
+    /// planned (auto-filled) | confirmed | posting | ready (by hand: file and caption wait for the user) | posted | failed
     pub status: String,
     pub title: String,
     pub caption: String,

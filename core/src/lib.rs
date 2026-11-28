@@ -791,9 +791,12 @@ impl Library {
                 let from: Candidate = self.get("candidates", &id).ok_or("no such candidate")?;
                 let keys: Vec<String> = a["keys"].as_array().map(|k| k.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_else(|| vec!["style".into(), "hookStyle".into(), "captionPct".into()]);
                 let scope = s("scope").unwrap_or_else(|| "source".into());
-                let mut st = self.settings();
-                (st.look_keys, st.look_from) = (keys.clone(), Some(from.id.clone()));
-                self.save_settings(&st);
+                // forNew: new reels without a template take these keys from this reel from now on.
+                if a["forNew"].as_bool().unwrap_or(false) {
+                    let mut st = self.settings();
+                    (st.look_keys, st.look_from) = (keys.clone(), Some(from.id.clone()));
+                    self.save_settings(&st);
+                }
                 let mut changed = Vec::new();
                 for mut c in self.all::<Candidate>("candidates") {
                     if c.id == from.id || c.discarded {
@@ -828,10 +831,12 @@ impl Library {
                     reel,
                     // Replacing one keeps its threshold unless a new one is given.
                     auto_approve_score: a["autoApproveScore"].as_i64().or(old.as_ref().map(|t| t.auto_approve_score)).or(src.map(|s| s.auto_approve_score)).unwrap_or(0),
-                    created_at: old.map(|t| t.created_at).unwrap_or_else(now),
+                    created_at: old.as_ref().map(|t| t.created_at.clone()).unwrap_or_else(now),
                 };
                 self.put("templates", &tpl.id.clone(), &tpl.created_at.clone(), &tpl);
-                for mut src in self.all::<Source>("sources").into_iter().filter(|s| s.template_id.as_deref() == Some(tpl.id.as_str()) && s.auto_approve_score != tpl.auto_approve_score) {
+                // A new threshold reaches the lectures that still had the template's old one; a lecture set by hand keeps its own.
+                let was = old.map(|t| t.auto_approve_score);
+                for mut src in self.all::<Source>("sources").into_iter().filter(|s| s.template_id.as_deref() == Some(tpl.id.as_str()) && Some(s.auto_approve_score) == was && s.auto_approve_score != tpl.auto_approve_score) {
                     src.auto_approve_score = tpl.auto_approve_score;
                     self.save_source(&mut src);
                 }
@@ -841,6 +846,7 @@ impl Library {
             "update_template" => {
                 let id = id()?;
                 let mut tpl: Template = self.get("templates", &id).ok_or("no such template")?;
+                let was = tpl.auto_approve_score;
                 let mut v = serde_json::to_value(&tpl).unwrap();
                 merge(&mut v, &a["patch"]);
                 // id and createdAt are the row's key and order: never patched.
@@ -856,8 +862,8 @@ impl Library {
                     return Err(format!("There is already a template called {}", tpl.name));
                 }
                 self.put("templates", &id, &tpl.created_at.clone(), &tpl);
-                // Lectures on this template approve by it: a new threshold reaches them too.
-                for mut src in self.all::<Source>("sources").into_iter().filter(|s| s.template_id.as_deref() == Some(id.as_str()) && s.auto_approve_score != tpl.auto_approve_score) {
+                // Lectures on this template approve by it: a new threshold reaches them too, unless theirs was set by hand.
+                for mut src in self.all::<Source>("sources").into_iter().filter(|s| s.template_id.as_deref() == Some(id.as_str()) && s.auto_approve_score == was && s.auto_approve_score != tpl.auto_approve_score) {
                     src.auto_approve_score = tpl.auto_approve_score;
                     self.save_source(&mut src);
                 }
@@ -873,28 +879,31 @@ impl Library {
                     self.save_settings(&st);
                 }
                 for mut src in self.all::<Source>("sources").into_iter().filter(|s| s.template_id.as_deref() == Some(id.as_str())) {
-                    src.template_id = None;
+                    // Its approval threshold goes with it.
+                    (src.template_id, src.auto_approve_score) = (None, 0);
                     self.save_source(&mut src);
                 }
                 self.changed();
                 json!(id)
             }
             "set_source_template" => {
-                // The lecture's template, put on its reels too (returns the ids: the UI offers to render
-                // the ones with files again). null: none, the reels keep what they have.
+                // The lecture's template: new reels take it, and its approval threshold comes or (with null) goes.
+                // apply (default true) also puts it on the reels the lecture has; returns their ids, the UI
+                // renders the ones with files again. null: the reels keep what they have.
                 let id = id()?;
                 let mut src: Source = self.get("sources", &id).ok_or("no such source")?;
                 let tpl = match a["templateId"].as_str().filter(|t| !t.is_empty()) {
                     Some(t) => Some(self.get::<Template>("templates", t).ok_or("no such template")?),
                     None => None,
                 };
-                src.template_id = tpl.as_ref().map(|t| t.id.clone());
-                if let Some(t) = &tpl {
-                    src.auto_approve_score = t.auto_approve_score;
+                // A lecture kept on its template keeps its own threshold; a change of template sets it, none clears it.
+                if src.template_id != tpl.as_ref().map(|t| t.id.clone()) {
+                    src.auto_approve_score = tpl.as_ref().map_or(0, |t| t.auto_approve_score);
                 }
+                src.template_id = tpl.as_ref().map(|t| t.id.clone());
                 self.save_source(&mut src);
                 let mut changed = Vec::new();
-                if let Some(t) = &tpl {
+                if let Some(t) = tpl.as_ref().filter(|_| a["apply"].as_bool().unwrap_or(true)) {
                     for mut c in self.all::<Candidate>("candidates").into_iter().filter(|c| c.source_id == id && !c.discarded) {
                         copy_look(&t.reel, &mut c, LOOK_KEYS);
                         self.save_candidate(&mut c);
@@ -1242,10 +1251,63 @@ impl Library {
             }
             "update_post" => {
                 let id = id()?;
-                let mut p: Post = self.get("posts", &id).ok_or("no such post")?;
-                let mut v = serde_json::to_value(&p).unwrap();
+                let old: Post = self.get("posts", &id).ok_or("no such post")?;
+                if old.status == "posting" {
+                    return Err("This post is uploading now. Change it after the upload.".into());
+                }
+                let mut v = serde_json::to_value(&old).unwrap();
                 merge(&mut v, &a["patch"]);
-                p = serde_json::from_value(v).map_err(|e| e.to_string())?;
+                let mut p: Post = serde_json::from_value(v).map_err(|e| e.to_string())?;
+                if let (true, Some(video)) = (old.channel == "youtube", old.provider_id.as_deref()) {
+                    // Already on YouTube: the video is what counts, so a change goes there first.
+                    // ponytail: undo puts the row back, not the video; the next edit sends both again.
+                    if p.target_id != old.target_id {
+                        return Err("This post is on YouTube already. Its target is fixed.".into());
+                    }
+                    if (&p.title, &p.caption, &p.scheduled_at) != (&old.title, &old.caption, &old.scheduled_at) {
+                        let soon = chrono::Utc::now() + chrono::Duration::minutes(2);
+                        let time = |t: &str| chrono::DateTime::parse_from_rfc3339(t).map_err(|_| "not a time".to_string());
+                        let publish_at = if p.scheduled_at == old.scheduled_at {
+                            None
+                        } else if time(&old.scheduled_at)? <= soon {
+                            return Err("This video is live. Its time is fixed.".into());
+                        } else if time(&p.scheduled_at)? <= soon {
+                            return Err("Pick a time ahead, or set the video to Public.".into());
+                        } else {
+                            Some(time(&p.scheduled_at)?.to_rfc3339())
+                        };
+                        let target = self.target_for(&p).ok_or("The target of this post is gone.")?;
+                        let auth = self.youtube_auth(&target);
+                        let (title, description, tags) = pipeline::youtube_text(self, &p, &auth);
+                        youtube::update_video(&auth, video, &title, &description, &tags, publish_at.as_deref())?;
+                    }
+                } else if p.target_id != old.target_id {
+                    if matches!(old.status.as_str(), "ready" | "posted") {
+                        return Err("This post went out already. Its target is fixed.".into());
+                    }
+                    // Another target: its kind, and the reel's file in that target's format.
+                    let t: Target = self.get("targets", &p.target_id).ok_or("no such target")?;
+                    let fmt = if t.format.is_empty() { default_format(&t.kind).to_string() } else { t.format.clone() };
+                    p.channel = t.kind;
+                    if let Some(cid) = &p.candidate_id {
+                        p.render_id = self.all::<Render>("renders").into_iter().find(|r| &r.candidate_id == cid && r.status == "done" && r.format == fmt).map(|r| r.id);
+                    }
+                }
+                if p.status == "ready" {
+                    // The text waiting beside the file is this post's: an edit reaches it.
+                    pipeline::handoff_caption(self, &p)?;
+                }
+                self.save_post(&mut p);
+                json!(p)
+            }
+            "mark_posted" => {
+                // A post the user uploaded by hand (Instagram, TikTok, Facebook) is done.
+                let mut p: Post = self.get("posts", &id()?).ok_or("no such post")?;
+                if p.status != "ready" {
+                    return Err("Only a post that is ready to upload can be marked posted.".into());
+                }
+                p.status = "posted".into();
+                p.error = None;
                 self.save_post(&mut p);
                 json!(p)
             }
@@ -1626,9 +1688,27 @@ mod tests {
         lib.dispatch("update_candidate", json!({ "id": c, "patch": { "style": null, "targets": [] } })).unwrap();
         assert_eq!(lib.dispatch("set_source_template", json!({ "id": a, "templateId": tpl })).unwrap().as_array().unwrap().len(), 1);
         assert_eq!(lib.get::<Candidate>("candidates", &c).unwrap().style, first.style);
-        // Gone: nothing points at it any more.
+        // A lecture's own threshold stays when its template changes score.
+        lib.dispatch("update_source", json!({ "id": src.id, "patch": { "autoApproveScore": 9 } })).unwrap();
+        lib.dispatch("update_template", json!({ "id": tpl, "patch": { "autoApproveScore": 7 } })).unwrap();
+        assert_eq!(lib.get::<Source>("sources", &src.id).unwrap().auto_approve_score, 9);
+        // apply: false is for new reels only: the reels the lecture has keep theirs.
+        lib.dispatch("update_candidate", json!({ "id": c, "patch": { "style": "Mine" } })).unwrap();
+        assert_eq!(lib.dispatch("set_source_template", json!({ "id": a, "templateId": other, "apply": false })).unwrap().as_array().unwrap().len(), 0);
+        assert_eq!(lib.get::<Candidate>("candidates", &c).unwrap().style.as_deref(), Some("Mine"));
+        // No template: auto-approve goes with it.
+        lib.dispatch("set_source_template", json!({ "id": src.id, "templateId": null })).unwrap();
+        assert_eq!(lib.get::<Source>("sources", &src.id).unwrap().auto_approve_score, 0);
+        // Copying settings changes the other reels only; new reels follow when forNew says so.
+        lib.dispatch("apply_look", json!({ "id": c, "keys": ["style"] })).unwrap();
+        assert!(lib.settings().look_from.is_none());
+        lib.dispatch("apply_look", json!({ "id": c, "keys": ["style"], "forNew": true })).unwrap();
+        assert_eq!(lib.settings().look_from.as_deref(), Some(c.as_str()));
+        // Gone: nothing points at it any more, and it approves nothing.
+        lib.dispatch("set_source_template", json!({ "id": a, "templateId": tpl })).unwrap();
         lib.dispatch("delete_template", json!({ "id": tpl })).unwrap();
-        assert!(lib.settings().default_template.is_none() && lib.get::<Source>("sources", &a).unwrap().template_id.is_none());
+        let gone: Source = lib.get("sources", &a).unwrap();
+        assert!(lib.settings().default_template.is_none() && gone.template_id.is_none() && gone.auto_approve_score == 0);
     }
 
     #[test]

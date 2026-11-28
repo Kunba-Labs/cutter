@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useStore, act, tryAct, fileUrl, fmt, fmtLong, CATS, FORMATS, TRANSITIONS, LOUDNESS, FORMAT_BRAND, reelTrack, useSpeed, setSpeed, toast, audioGain, resumeAudio, dbGain, levelDb, PREVIEW_LUFS } from "../store.js";
 import { Speed, Panel, Btn, Seg, Field, Check, Text, I, Cat, CAT_NAMES, Dot, Confirm, useSize, useStored, Grip, Menu, Brand, FileMark } from "../ui.jsx";
 import { captionCss, hookCss, litCss } from "./Style.jsx";
+import TemplatePick, { ApplyTemplate } from "./TemplatePick.jsx";
 
 const SPECS = { shorts: [9, 16], reels: [9, 16], tiktok: [9, 16], feed: [4, 5], landscape: [16, 9] };
 // Seconds of lecture shown around the reel in the trim strip, so an edge can be pushed outwards.
@@ -247,6 +248,7 @@ export default function Reels({ nav, go }) {
         <div className="panel-head"><span>Candidates</span><span className="sub">{cands.length} · {ticked} ticked</span><span className="grow" /><Btn small onClick={() => tryAct("approve_above", { sourceId, score: 8 }, "Ticked everything scoring 8+")}>Tick ≥ 8</Btn></div>
         <div style={{ padding: "8px 10px", borderBottom: "1px solid var(--rule)", display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="muted" style={{ width: 60 }}>Source</span><select className="input" style={{ height: 22 }} value={sourceId} onChange={(e) => { go("reels", { sourceId: e.target.value }); setSelId(null); }}>{sources.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}</select></div>
+          {sources.find((v) => v.id === sourceId) && <TemplatePick s={s} src={sources.find((v) => v.id === sourceId)} />}
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="muted" style={{ width: 60 }}>Min score</span><input type="range" className="slider" min="0" max="10" value={minScore} onChange={(e) => setMinScore(+e.target.value)} /><span style={{ width: 16 }}>{minScore}</span></div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, color: "var(--sec)" }}>{CATS.map((k) => { const n = cands.filter((v) => v.category === k).length; return n ? <span key={k} style={{ display: "flex", alignItems: "center", gap: 4 }} title={CAT_NAMES[k]}><Cat id={k} /><span className="num">{n}</span></span> : null; })}</div>
         </div>
@@ -385,9 +387,11 @@ const ReelDetails = memo(function ReelDetails({ c, s, sourceId, go, tab, hookTpl
   // The colour picker fires while it is dragged: remake the cards once it settles.
   const colorTimer = useRef(null);
   const setCardColor = (hex) => { clearTimeout(colorTimer.current); colorTimer.current = setTimeout(() => tryAct("end_card_image", { background: hex }), 450); };
-  // The ticks live in settings: every new reel (found or marked) takes them from the reel they were set on.
-  const applyKeys = (s.settings.lookKeys || []).filter((k) => k !== "captionsOn" && k !== "titleOn");
-  const setApplyKeys = (keys) => tryAct("settings", { patch: { lookKeys: keys, lookFrom: c.id } });
+  // The ticks do nothing until "Copy". forNew: new reels of lectures without a template take them too,
+  // from this reel (settings.lookKeys + lookFrom, written by apply_look).
+  const [applyKeys, setApplyKeys] = useState(() => (s.settings.lookKeys || []).filter((k) => k !== "captionsOn" && k !== "titleOn"));
+  const [forNew, setForNew] = useState(false);
+  const lookFrom = s.candidates.find((v) => v.id === s.settings.lookFrom);
   const done = s.renders.filter((r) => r.candidateId === c.id && r.status === "done");
   // After a copy: the reels it changed that already have files (those files still show the old settings).
   const [copied, setCopied] = useState(null);
@@ -483,16 +487,18 @@ const ReelDetails = memo(function ReelDetails({ c, s, sourceId, go, tab, hookTpl
       {/* Not part of any tab: pinned to the bottom of the panel, under a rule. */}
       <div style={{ borderTop: "1px solid var(--rule)", margin: "auto -10px 0", padding: "12px 10px 0" }}>
       <details className="apply-box">
-        <summary>Copy settings to other reels<span className="muted"> · {applyKeys.length} chosen</span></summary>
+        <summary>Copy settings to other reels</summary>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="muted" style={{ width: 50 }}>To</span><Seg value={applyScope} onChange={setApplyScope} options={[["source", "Lecture"], ["approved", "Approved"], ["library", "All"]]} /></div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
           {[["music", "Music + level"], ["loudness", "Loudness"], ["style", "Captions template"], ["hookStyle", "Title template"], ["captionPct", "Caption position"], ["crop", "Crop"], ["intro", "Teaser on/off + transition"], ["logo", "Logo on/off + place"], ["endCard", "End card on/off"], ["formats", "Render formats"]].map(([k, l]) => <Check key={k} label={l} checked={applyKeys.includes(k)} onChange={(on) => setApplyKeys(on ? [...applyKeys, k] : applyKeys.filter((x) => x !== k))} />)}
         </div>
-        <Btn small primary style={{ alignSelf: "flex-start" }} disabled={!applyKeys.length} onClick={async () => { const ids = await tryAct("apply_look", { id: c.id, keys: applyKeys, scope: applyScope }); if (ids) { setCopied({ ids }); tryAct("snapshot", {}, `Copied to ${ids.length} reels`); } }}>Copy to {applyScope === "source" ? "this lecture's reels" : applyScope === "approved" ? "all approved reels" : "every reel"}</Btn>
+        <Check label="Also use for new reels without a template" checked={forNew} onChange={setForNew} />
+        <Btn small primary style={{ alignSelf: "flex-start" }} disabled={!applyKeys.length} onClick={async () => { const ids = await tryAct("apply_look", { id: c.id, keys: applyKeys, scope: applyScope, forNew }); if (ids) { setCopied({ ids }); tryAct("snapshot", {}, `Copied to ${ids.length} reel${ids.length === 1 ? "" : "s"}`); } }}>Copy to {applyScope === "source" ? "this lecture's reels" : applyScope === "approved" ? "all approved reels" : "every reel"}</Btn>
         {stale.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
           <span className="hint" style={{ flexBasis: "100%" }}>{stale.length} of them already have files, which still show the old settings.</span>
           <Btn small onClick={async () => { const r = await tryAct("render", { candidateIds: stale }, `Rendering ${stale.length} reels again`); if (r) { setCopied(null); go("queue"); } }}>Render {stale.length} again</Btn>
         </div>}
+        {lookFrom && <span className="hint">New reels without a template get {(s.settings.lookKeys || []).length} settings from "{lookFrom.title}". <a href="#" onClick={(e) => { e.preventDefault(); tryAct("settings", { patch: { lookFrom: null } }, "New reels get the default look"); }}>Stop</a></span>}
       </details>
       <SaveTemplate c={c} s={s} />
       </div>
@@ -508,7 +514,18 @@ function SaveTemplate({ c, s }) {
   const [name, setName] = useState("");
   useEffect(() => setName(current?.name || ""), [c.id, current?.name]);
   const replaces = (s.templates || []).some((t) => t.name === name.trim());
-  const save = () => name.trim() && tryAct("save_template", { id: c.id, name: name.trim() }, replaces ? `Updated ${name.trim()}` : `Saved ${name.trim()}`);
+  // After a save: what it changed, until another reel is opened.
+  const [saved, setSaved] = useState(null);
+  useEffect(() => setSaved(null), [c.id]);
+  const others = s.candidates.filter((v) => v.sourceId === c.sourceId && !v.discarded && v.id !== c.id).length;
+  const save = async () => {
+    const n = name.trim(); if (!n) return;
+    const t = await tryAct("save_template", { id: c.id, name: n });
+    if (!t) return;
+    // The lecture it was saved on uses it from now on; its other reels are asked about below.
+    if (src && src.templateId !== t.id) await tryAct("set_source_template", { id: src.id, templateId: t.id, apply: false });
+    setSaved({ name: n, updated: replaces });
+  };
   return (
     <details className="apply-box">
       <summary>Save as template{current && <span className="muted"> · lecture uses {current.name}</span>}</summary>
@@ -518,6 +535,8 @@ function SaveTemplate({ c, s }) {
         <datalist id="tpl-names">{(s.templates || []).map((t) => <option key={t.id} value={t.name} />)}</datalist>
         <Btn small primary disabled={!name.trim()} onClick={save}>{replaces ? "Update" : "Save"}</Btn>
       </div>
+      {saved && <span className="mint" style={{ fontSize: 12.5 }}>{saved.updated ? "Updated" : "Saved"} {saved.name}. New reels get it.{others ? ` ${others} other reel${others === 1 ? "" : "s"} here keep${others === 1 ? "s" : ""} the old settings.` : ""}</span>}
+      {saved && src && others > 0 && <ApplyTemplate s={s} src={src} label="Apply to this lecture" />}
     </details>
   );
 }

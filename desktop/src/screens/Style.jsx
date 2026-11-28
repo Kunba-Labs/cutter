@@ -153,7 +153,7 @@ export default function Style({ nav, go }) {
         <span className="grow" />
         <div className="panel-foot" style={{ flexWrap: "wrap" }}>
           <Btn primary onClick={() => tryAct("settings", { patch: { captionStyle: t } }, `${t.name} is the default`)} disabled={isDefault}>Set as default</Btn>
-          {reel && <Btn onClick={() => tryAct("update_candidate", { id: reel.id, patch: { style: t.name } }, `${t.name} on "${reel.title}"`)}>Use on this reel</Btn>}
+          {reel && <Btn onClick={() => tryAct("update_candidate", { id: reel.id, patch: { style: t.name, captionsOn: true } }, `${t.name} on "${reel.title}"`)}>Use on this reel</Btn>}
           <span className="grow" />
           <Btn danger icon disabled={templates.length <= 1} onClick={() => { save(templates.filter((_, i) => i !== idx), "Removed"); setSelName(templates[0]?.name); }} aria-label="Delete">{I.trash}</Btn>
         </div>

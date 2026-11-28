@@ -39,9 +39,7 @@ pub fn scheduler(lib: Arc<Library>) {
             }
         }
         for p in lib.all::<Post>("posts") {
-            // YouTube takes publishAt, so a confirmed YouTube post uploads right away; others wait for their time.
-            let due = p.channel == "youtube" || chrono::DateTime::parse_from_rfc3339(&p.scheduled_at).map(|t| t <= now).unwrap_or(false);
-            if p.status == "confirmed" && due {
+            if p.status == "confirmed" && post_due(&p) {
                 lib.enqueue("publish", &p.id, &p.title, json!({}));
             }
         }
@@ -569,8 +567,18 @@ fn render(lib: &Library, job: &Job) -> Result<Value, String> {
                     r.info = json!({ "issues": [format!("unreadable: {e}")] });
                 }
             }
-            // Older renders of the same reel+format are replaced.
-            let _ = lib.db.lock().delete_where::<Render>("renders", |o| o.candidate_id == c.id && o.format == format && o.id != r.id);
+            // Older renders of the same reel+format are replaced; posts still waiting on one take the new file.
+            // ponytail: a render an upload is reading right now stays (its worker saves its own copy of the post); the next render of this reel removes it.
+            let posts: Vec<Post> = lib.all("posts");
+            let in_use = |id: &String| posts.iter().any(|p| p.status == "posting" && p.render_id.as_ref() == Some(id));
+            let old: Vec<String> = lib.all::<Render>("renders").into_iter().filter(|o| o.candidate_id == c.id && o.format == format && o.id != r.id && !in_use(&o.id)).map(|o| o.id).collect();
+            for mut p in posts {
+                if p.status != "posted" && p.render_id.as_ref().is_some_and(|id| old.contains(id)) {
+                    p.render_id = Some(r.id.clone());
+                    lib.save_post(&mut p);
+                }
+            }
+            let _ = lib.db.lock().delete_where::<Render>("renders", |o| old.contains(&o.id));
             lib.put("renders", &r.id, &r.created_at, &r);
             if src.auto_schedule {
                 autofill(lib, 14);
@@ -810,6 +818,11 @@ fn waiting_video(lib: &Library, job: &Job) -> Result<Value, String> {
 
 /// Put approved, rendered, unscheduled reels on the calendar: one per channel
 /// per day at the channel's cadence hours, starting tomorrow. Returns how many.
+/// YouTube takes publishAt, so a confirmed YouTube post uploads right away; every other target waits for its time.
+pub fn post_due(p: &Post) -> bool {
+    p.channel == "youtube" || chrono::DateTime::parse_from_rfc3339(&p.scheduled_at).map(|t| t <= chrono::Utc::now()).unwrap_or(false)
+}
+
 pub fn autofill(lib: &Library, days: i64) -> usize {
     let s = lib.settings();
     let posts: Vec<Post> = lib.all("posts");
@@ -823,7 +836,7 @@ pub fn autofill(lib: &Library, days: i64) -> usize {
         let channel = target.kind.clone();
         let fmt = if target.format.is_empty() { crate::default_format(&channel).to_string() } else { target.format.clone() };
         let cands: Vec<Candidate> = lib.all("candidates");
-        let wants = |cid: &str| cands.iter().find(|c| c.id == cid).map(|c| c.targets.is_empty() || c.targets.contains(&target.id)).unwrap_or(false);
+        let wants = |cid: &str| cands.iter().find(|c| c.id == cid).map(|c| c.approved && !c.discarded && (c.targets.is_empty() || c.targets.contains(&target.id))).unwrap_or(false);
         let mut ready: Vec<&Render> = renders.iter().filter(|r| r.format == fmt && wants(&r.candidate_id) && !posts.iter().any(|p| p.target_id == target.id && p.candidate_id.as_deref() == Some(&r.candidate_id))).collect();
         ready.sort_by(|a, b| a.created_at.cmp(&b.created_at));
         let hours: Vec<i64> = target.hours.clone();

@@ -220,14 +220,22 @@ impl Library {
         self.all::<Target>("targets").into_iter().filter(|t| t.enabled).collect()
     }
 
-    /// The target a post goes to: its own, else the first enabled one of its kind.
+    /// The target a post goes to: its own and no other (a removed target fails the post, it never
+    /// moves to another account). Only an old post without a target id takes the first of its kind.
     pub fn target_for(&self, p: &Post) -> Option<Target> {
         if !p.target_id.is_empty() {
-            if let Some(t) = self.get::<Target>("targets", &p.target_id) {
-                return Some(t);
-            }
+            return self.get::<Target>("targets", &p.target_id);
         }
         self.targets().into_iter().find(|t| t.kind == p.channel)
+    }
+
+    /// Queue a confirmed post once it is due (`pipeline::post_due`); the scheduler queues the rest at their time.
+    fn publish_when_due(&self, p: &Post) -> Value {
+        if pipeline::post_due(p) {
+            json!(self.enqueue("publish", &p.id, &p.title, json!({})))
+        } else {
+            json!(true)
+        }
     }
 
     /// The YouTube login of a target, with the shared OAuth client.
@@ -1228,7 +1236,7 @@ impl Library {
                 }
                 self.save_post(&mut p);
                 if p.status == "confirmed" {
-                    self.enqueue("publish", &p.id, &p.title, json!({}));
+                    self.publish_when_due(&p);
                 }
                 json!(p)
             }
@@ -1250,7 +1258,7 @@ impl Library {
                 p.status = "confirmed".into();
                 p.error = None;
                 self.save_post(&mut p);
-                json!(self.enqueue("publish", &p.id, &p.title, json!({})))
+                self.publish_when_due(&p)
             }
             "set_thumbnail" => {
                 // Send the reel's cover as the thumbnail of a posted YouTube video. id = post id.
@@ -1621,6 +1629,27 @@ mod tests {
         // Gone: nothing points at it any more.
         lib.dispatch("delete_template", json!({ "id": tpl })).unwrap();
         assert!(lib.settings().default_template.is_none() && lib.get::<Source>("sources", &a).unwrap().template_id.is_none());
+    }
+
+    #[test]
+    fn confirm_waits_for_the_post_time_and_a_removed_target_gets_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path(), None).unwrap();
+        let folder = lib.dispatch("add_target", json!({ "kind": "folder" })).unwrap()["id"].as_str().unwrap().to_string();
+        let other = lib.dispatch("add_target", json!({ "kind": "folder" })).unwrap()["id"].as_str().unwrap().to_string();
+        let publishing = |lib: &Library| lib.all::<Job>("jobs").into_iter().filter(|j| j.kind == "publish").count();
+        let next_week = (chrono::Utc::now() + chrono::Duration::days(7)).to_rfc3339();
+        let post = lib.dispatch("schedule", json!({ "targetId": folder, "at": next_week, "title": "x" })).unwrap()["id"].as_str().unwrap().to_string();
+        // A folder post dated next week is confirmed now and copied then.
+        lib.dispatch("confirm", json!({ "id": post })).unwrap();
+        assert_eq!(lib.get::<Post>("posts", &post).unwrap().status, "confirmed");
+        assert_eq!(publishing(&lib), 0);
+        lib.dispatch("publish_now", json!({ "id": post })).unwrap();
+        assert_eq!(publishing(&lib), 1);
+        // Its target removed: the post has no target, the other folder is not taken.
+        lib.dispatch("remove_target", json!({ "id": folder })).unwrap();
+        assert!(lib.get::<Target>("targets", &other).is_some());
+        assert!(lib.target_for(&lib.get::<Post>("posts", &post).unwrap()).is_none());
     }
 
     #[test]

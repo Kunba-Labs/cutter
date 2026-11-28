@@ -711,10 +711,14 @@ fn publish(lib: &Library, job: &Job) -> Result<Value, String> {
             }
             // ponytail: TikTok and Meta need approved developer apps; until then the post turns "ready":
             // the file with this post's own title and caption beside it, and the user uploads it.
-            _ => {
+            "instagram" | "tiktok" | "facebook" => {
+                if !Path::new(&path).exists() {
+                    return Err(format!("The file is gone: {path}. Render the reel again."));
+                }
                 handoff_caption(lib, &p)?;
                 Ok((path, true))
             }
+            other => Err(format!("{other} is not a kind of target Cuttar posts to.")),
         }
     })();
     match res {
@@ -1115,6 +1119,11 @@ mod tests {
         assert!(lib.dispatch("update_post", json!({ "id": post, "patch": { "targetId": insta } })).is_err());
         lib.dispatch("mark_posted", json!({ "id": post })).unwrap();
         assert!(lib.dispatch("mark_posted", json!({ "id": post })).is_err());
+        // A file that is gone, or a kind nobody posts to, is a failure and never "ready".
+        let again = lib.dispatch("schedule", json!({ "candidateId": "c1", "targetId": insta, "at": now() })).unwrap()["id"].as_str().unwrap().to_string();
+        std::fs::remove_file(dir.path().join("reels.mp4")).unwrap();
+        assert!(publish(&lib, &Job { id: "j2".into(), ref_id: again.clone(), ..Default::default() }).is_err());
+        assert_eq!(lib.get::<Post>("posts", &again).unwrap().status, "failed");
         assert_eq!(lib.get::<Post>("posts", &post).unwrap().status, "posted");
     }
 }

@@ -641,12 +641,18 @@ pub fn hex(b: &[u8]) -> String {
 }
 
 /// "tafsir-juz-amma-surah-al-balad" from a title; folder names and file stems.
+/// A title in another script (Urdu, Arabic) keeps its own letters, so its reels don't all land in "untitled".
 pub fn slug(s: &str) -> String {
+    let ascii = slug_with(s, |c| c.is_ascii_alphanumeric());
+    if ascii != "untitled" { ascii } else { slug_with(s, char::is_alphanumeric) }
+}
+
+fn slug_with(s: &str, keep: impl Fn(char) -> bool) -> String {
     let mut out = String::new();
     let mut dash = false;
     for c in s.chars() {
         let c = c.to_ascii_lowercase();
-        if c.is_ascii_alphanumeric() {
+        if keep(c) {
             out.push(c);
             dash = false;
         } else if !dash && !out.is_empty() {
@@ -674,6 +680,7 @@ mod tests {
     fn slugs_and_times() {
         assert_eq!(slug("Tafsir Juz 'Amma — Surah al-Balad (les 12)"), "tafsir-juz-amma-surah-al-balad-les-12");
         assert_eq!(slug("!!!"), "untitled");
+        assert_eq!(slug("غصہ ختم نہیں ہو سکتا"), "غصہ-ختم-نہیں-ہو-سکتا");
         assert_eq!(fmt_time(721.25), "12:01.2");
         assert_eq!(fmt_time(3725.0), "1:02:05.0");
     }

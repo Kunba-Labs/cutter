@@ -4,42 +4,48 @@
 
 <sub>Demo data: an invented lecture, its reels and three placeholder tracks.</sub>
 
-Cuttar is a Mac app that turns long Islamic lectures into short reels, posts them, and makes the weekly lesson poster on the side.
+Cuttar is a Mac app for Islamic lectures. You add a lecture and you get short reels, scheduled posts and the poster for the weekly lesson.
 
-A mosque or a teacher records an hour or two every week, and the five best minutes of it disappear into a YouTube archive that hardly anyone opens again. Cutting those minutes out by hand means scrubbing through the recording, trimming at the right word, captioning, exporting three shapes, writing a caption for each platform and uploading them one by one. Most people stop after the second week.
+A mosque or a teacher records one or two hours every week. Most of that recording stays in a YouTube archive with few views. To cut one reel by hand, you search the recording, trim at the right word and add captions. Then you export three formats, write a caption for each platform and upload each file. Most people stop after the second week.
 
-What the cassette tape did for the Friday khutbah in the eighties, the reel does now: it carries the lesson out of the room and into somebody's day. Cuttar does the scrubbing so the teacher only has to judge.
+With Cuttar you review the reels and approve the good ones.
 
-## What it does
+## Features
 
-**It finds the reels.** Cuttar downloads the lecture in the best quality YouTube has, transcribes it word by word on your own Mac with Whisper, and asks Claude which passages stand on their own. Each one is a complete thought, aimed at 60 seconds and never longer than 90. A thought that needs more room is left out, because a clipped reel loses the sentence where its point lands. A 90-minute lecture gave 24 candidates in one pass.
+**Find the reels.** Cuttar downloads the lecture in the best quality on YouTube. Whisper transcribes it word by word on your Mac. Claude then returns the passages that are complete thoughts. Each reel aims at 60 seconds and stops before 90. Cuttar drops a longer thought, because a cut at 90 seconds removes the sentence that makes the point. A 90-minute lecture gave 24 candidates in one run.
 
-**It opens with the punchline.** Every reel starts with its strongest line, followed by a short transition into the reel itself. Claude picks the line and quotes it word for word, and Cuttar finds those words on the timeline. You can pick another line, change the transition or switch the teaser off per reel.
+**Open with the punchline.** Each reel starts with its strongest line, then a short transition, then the reel. Claude returns the line word for word, and Cuttar finds those words on the timeline. You can use another line, change the transition or turn the teaser off for each reel.
 
-**You review, it renders.** Trim by whole lines or by the second, move the crop, drag the captions, the logo and the title where you want them. Tick the ones you like and each becomes a YouTube Short, an Instagram Reel and a TikTok, plus a clean copy without any text for reuse elsewhere. Every file is normalised to the same loudness, so no reel is suddenly louder than the one before it.
+**Review and render.** Trim by line or by second. Move the crop, the captions, the logo and the title in the preview. Tick the reels you approve and click Render. Each reel becomes a YouTube Short, an Instagram Reel and a TikTok file, plus a clean copy with no text. Every file has the same loudness. Press ⌘Z to undo your last change.
 
-**Captions look the same in the file as in the preview.** There are 12 caption templates and 22 fonts, six of them bundled with the app, and every font was checked against the renderer, so the preview never promises something the export can't draw. Arabic and Urdu switch to Geeza Pro on both sides.
+**Apply one look to a whole lecture.** Save the look of a reel as a template: captions, title, logo, music, end card and post targets. Choose the template when you add a lecture, and every reel of that lecture gets it. A template can also approve the reels above a score that you set.
 
-**Music sits under the speaker.** Add any YouTube video or playlist of nasheeds and Cuttar downloads the audio and measures how loud each track is. The level you set is how far under the speaker's voice the music stays, so a loud track and a quiet one land in the same place. It dips further while he speaks and plays on for a few seconds after the last word.
+**Captions match the preview.** You have 12 caption templates and 22 fonts, and six of the fonts ship with the app. We tested every font in the renderer, so the file shows the same captions as the preview. Arabic and Urdu use Geeza Pro in both.
 
-**It posts on a schedule.** YouTube uploads go up private with a publish time and go live when it arrives. Instagram and TikTok need approved developer apps, which Cuttar doesn't have yet, so until then the file and its caption wait in a folder for a manual upload. Nothing goes out without your confirm, unless you tell a channel to schedule by itself.
+**Choose the cover.** The cover is one of the nine sharpest frames of the reel, with the title on it. Click "New cover" to get another frame.
 
-**It makes the weekly poster.** Claude designs three variants through the Higgsfield MCP, Cuttar pastes the real QR code into the blank panel and checks that it scans, and the same poster becomes the end card and a "starting soon" loop that counts down to the lesson.
+**Music under the speech.** Add a YouTube video or a playlist of nasheeds. Cuttar downloads the audio and measures the loudness of each track. You set the music level in dB under the speech, so a loud track and a quiet track play at the same level. The music gets quieter during speech and continues for a few seconds after the last word.
 
-## Get it
+**Post on a schedule.** Add a target for YouTube, Instagram, TikTok, Facebook or a folder. Each target has its own posting hours and format. You confirm every post, or you let a target schedule its own posts. A YouTube upload is private until its publish time. Instagram, TikTok and Facebook need an approved developer app, so you upload those files yourself: the file and its caption are ready in the reel folder at post time.
 
-Download the `.dmg` from the [latest release](https://github.com/Kunba-Labs/cutter/releases/latest) and drag Cuttar into Applications. It needs a Mac with Apple silicon. Every push to `main` becomes a signed, notarized release, and a running Cuttar checks for a new one every half hour and offers a restart when it finds one. It never restarts in the middle of a render.
+**Make the weekly poster.** Claude makes three variants through the Higgsfield MCP. Cuttar adds the real QR code and scans it as a test. The poster also becomes the end card of your reels and a "starting soon" video with a countdown to the lesson.
 
-## Run it
+## Install
 
-You need macOS on Apple silicon, Rust, Node with Yarn, and a few tools from Homebrew:
+Download the `.dmg` from the [latest release](https://github.com/Kunba-Labs/cutter/releases/latest) and move Cuttar to Applications. You need a Mac with Apple silicon.
+
+Every push to `main` is a signed and notarized release. A new release shows as "Update · Restart" in the status bar within 30 minutes. You can restart after the running jobs finish.
+
+## Build from source
+
+You need macOS on Apple silicon, Rust, Node with Yarn, and these tools from Homebrew:
 
 ```sh
 brew install ffmpeg-full yt-dlp uv    # ffmpeg-full: the plain formula has no libass for captions
 uv tool install mlx-whisper           # the Whisper model downloads on first use
 ```
 
-The reel finder uses the [Claude Code](https://claude.com/claude-code) CLI you're already signed in to. Ollama works as an offline stand-in.
+The reel finder uses the [Claude Code](https://claude.com/claude-code) CLI with your own login. Ollama works offline in its place.
 
 ```sh
 bin/dev                              # "Cuttar Dev", its own library, for trying things
@@ -48,19 +54,21 @@ cargo test -p cuttar-core            # the tests that matter
 bin/smoke                            # a synthetic lecture through the whole pipeline
 ```
 
-The command line talks to the running app:
+The `cuttar` command sends actions to the running app:
 
 ```sh
 cargo build --release -p cuttar && ln -sf $PWD/target/release/cuttar ~/.local/bin/cuttar
 cuttar add https://www.youtube.com/watch?v=...   # a lecture
-cuttar status                                    # what's where
+cuttar status                                    # sources, reels and running jobs
 cuttar headless                                  # the core without a window
 ```
 
-## Where things live
+## Files on your Mac
 
-Your library is in `~/Library/Application Support/com.cuttar.desktop/`: the database, the log, the downloaded music and the key for Claude's connection. Finished reels land in `~/Movies/Cuttar/<lecture>/<reel>/`, one file per platform with its cover, `captions.srt` and `caption.txt` beside it. Posters go to `~/Movies/Cuttar/posters/`.
+Your library is in `~/Library/Application Support/com.cuttar.desktop/`: the database, the log, the downloaded music and the key for the Claude connection. Finished reels go to `~/Movies/Cuttar/<lecture>/<reel>/`, one file per platform with its cover, `captions.srt` and `caption.txt`. Posters go to `~/Movies/Cuttar/posters/`.
 
-## How it's built
+## Architecture
 
-A Rust core does the work: downloads, transcripts, the reel finder, ffmpeg renders, uploads and the job queue. A Tauri window with React shows it. Every change goes through one function, `Library::dispatch`, and the window, the `cuttar` command and Claude (over MCP) all call that same function with the same action names. One process owns the database. The plan and the decisions behind it are in [`docs/PLAN.md`](docs/PLAN.md), and the rules that must keep holding are in [`CLAUDE.md`](CLAUDE.md).
+A Rust core runs the downloads, the transcripts, the reel finder, the ffmpeg renders, the uploads and the job queue. A Tauri window with React shows the library. Every change goes through one function, `Library::dispatch`. The window, the `cuttar` command and Claude (over MCP) call it with the same action names. One process owns the database.
+
+The plan and its decisions are in [`docs/PLAN.md`](docs/PLAN.md). The rules for every change are in [`CLAUDE.md`](CLAUDE.md).

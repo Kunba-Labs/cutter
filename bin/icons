@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Regenerate every Cuttar icon asset from brand/icon-master.png (membox's recipe).
+"""Regenerate every Cuttar icon asset from brand/icon.svg.
 
-The master is generated art: a dark rounded square on a light background. We
-find the dark body, crop it square, cut Apple's squircle ourselves, inset it on
-the macOS 824/1024 grid, and write the Tauri sets (prod + DEV-badged).
+The master is a full-bleed square SVG (a PNG master is cropped to its dark body).
+We cut Apple's squircle ourselves, inset it on the macOS 824/1024 grid, and write
+the Tauri sets (prod + DEV-badged).
 
-Usage: bin/icons [path/to/master.png]      needs: uv (pillow) + iconutil
+Usage: bin/icons [path/to/master.svg|png]      needs: uv (pillow), rsvg-convert, iconutil
 """
 import os, subprocess, sys
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MASTER = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "brand", "icon-master.png")
+MASTER = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "brand", "icon.svg")
 OUT = os.path.join(ROOT, "brand", "generated")
 TAURI_ICONS = os.path.join(ROOT, "desktop", "src-tauri", "icons")
 SQUIRCLE_N, SS, MAC_INSET = 5.0, 4, 824 / 1024
@@ -65,8 +65,13 @@ def tauri_set(canvas, folder, icns_src):
 
 
 def main():
-    src = Image.open(MASTER).convert("RGB")
-    art1024 = square_crop(src, artwork_bbox(src)).resize((1024, 1024), Image.LANCZOS)
+    if MASTER.endswith(".svg"):
+        png = subprocess.run(["rsvg-convert", "-w", "1024", "-h", "1024", MASTER], check=True, capture_output=True).stdout
+        import io
+        art1024 = Image.open(io.BytesIO(png)).convert("RGB")
+    else:
+        src = Image.open(MASTER).convert("RGB")
+        art1024 = square_crop(src, artwork_bbox(src)).resize((1024, 1024), Image.LANCZOS)
     mark = art1024.convert("RGBA")
     mark.putalpha(squircle_mask(1024))
     os.makedirs(OUT, exist_ok=True)

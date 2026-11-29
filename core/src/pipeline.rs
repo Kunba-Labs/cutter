@@ -581,8 +581,13 @@ fn render(lib: &Library, job: &Job) -> Result<Value, String> {
             let _ = lib.db.lock().delete_where::<Render>("renders", |o| old.contains(&o.id));
             lib.put("renders", &r.id, &r.created_at, &r);
             // A post waiting for a manual upload keeps its text beside the new file (a new title is a new folder).
-            for p in lib.all::<Post>("posts").into_iter().filter(|p| p.status == "ready" && p.render_id.as_ref() == Some(&r.id)) {
-                let _ = handoff_caption(lib, &p);
+            for mut p in lib.all::<Post>("posts").into_iter().filter(|p| p.status == "ready" && p.render_id.as_ref() == Some(&r.id)) {
+                if let Err(e) = handoff_caption(lib, &p) {
+                    lib.job_log(&job.id, &format!("caption for post {}: {e}", p.id));
+                    p.status = "failed".into();
+                    p.error = Some(e);
+                    lib.save_post(&mut p);
+                }
             }
             if src.auto_schedule {
                 autofill(lib, 14);

@@ -75,7 +75,7 @@ pub const TOOLS: &[(&str, &str, &str, &str, &str)] = &[
     ("clear_reels", "Start a lecture's reels over: deletes its reels, their jobs, render records and reel folders (video and transcript stay). Refused when one is scheduled or posted.", r#"{"sourceId":{"type":"string"}}"#, "sourceId", "clear_reels"),
     ("add_music", "Add background music: a YouTube video or playlist link (a watch link with &list= expands to the whole list). Tracks download in the background.", r#"{"url":{"type":"string"}}"#, "url", "add_music"),
     ("remove_music", "Remove a background track (id) or every track added with one link (listUrl).", r#"{"id":{"type":"string"},"listUrl":{"type":"string"}}"#, "", "remove_music"),
-    ("pick_cover", "Choose a reel's cover frame again (sharpness pass + brain) and render its formats again.", r#"{"id":{"type":"string"}}"#, "id", "pick_cover"),
+    ("pick_cover", "Choose a reel's cover frame again (steady-frame pass + brain) and render its formats again.", r#"{"id":{"type":"string"}}"#, "id", "pick_cover"),
     ("verify_renders", "Measure finished renders (size, fps, bitrate, length, audio) and flag shortfalls. sourceId, candidateIds, or none for all.", r#"{"sourceId":{"type":"string"},"candidateIds":{"type":"array","items":{"type":"string"}}}"#, "", "verify_renders"),
     ("covers", "Redo the cover images of finished renders (after a title or frame change); no re-encode. sourceId or candidateIds.", r#"{"sourceId":{"type":"string"},"candidateIds":{"type":"array","items":{"type":"string"}}}"#, "", "covers"),
     ("redownload", "Fetch a YouTube source's best stream again; transcript, reels and edits stay.", r#"{"id":{"type":"string"}}"#, "id", "redownload"),

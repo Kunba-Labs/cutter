@@ -42,6 +42,30 @@ fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('{', "(").replace('}', ")").replace('\n', " ")
 }
 
+/// `text` in as few lines of at most `max` characters as it needs, the lines about equally long, joined by `\N`.
+fn balance(text: &str, max: usize) -> String {
+    let len = text.chars().count();
+    let n = len.div_ceil(max.max(1));
+    if n < 2 {
+        return text.to_string();
+    }
+    let target = len as f64 / n as f64;
+    let (mut lines, mut cur) = (Vec::<String>::new(), String::new());
+    for w in text.split_whitespace() {
+        let with = cur.chars().count() + 1 + w.chars().count();
+        // Break before the word when the line is nearer its share without it than with it.
+        if !cur.is_empty() && lines.len() + 1 < n && (with as f64 - target) > (target - cur.chars().count() as f64) {
+            lines.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(w);
+    }
+    lines.push(cur);
+    lines.join("\\N")
+}
+
 /// Faces with one weight: asking libass for bold would smear them (faux bold), so they are drawn as
 /// they are. The preview does the same (store.js FIXED_FONTS).
 pub const FIXED_FONTS: &[&str] = &["Montserrat ExtraBold", "Poppins ExtraBold", "Anton", "Bebas Neue", "Archivo Black", "Lilita One", "Arial Black", "Impact"];
@@ -167,7 +191,9 @@ Style: Mark,{font},{msize},&H00FFFFFF,{white},&H66000000,&H80000000,-1,0,0,0,100
     }
     if st.hook && !c.hook.trim().is_empty() {
         let text = if st.hook_uppercase { c.hook.to_uppercase() } else { c.hook.to_string() };
-        out.push_str(&format!("Dialogue: 2,{},{},Hook,,0,0,0,,{rtl_tag}{}\n", ts(0.0), ts(st.hook_seconds.max(0.5).min(dur)), esc(&text)));
+        // RTL lines are drawn unwrapped ({\q2}), so a long hook gets its breaks here, balanced by length.
+        let text = if rtl { balance(&esc(&text), ((c.width - 120) as f64 / (st.hook_size.max(12) as f64 * EM * 0.35)) as usize) } else { esc(&text) };
+        out.push_str(&format!("Dialogue: 2,{},{},Hook,,0,0,0,,{rtl_tag}{text}\n", ts(0.0), ts(st.hook_seconds.max(0.5).min(dur))));
     }
     if st.watermark && !c.watermark.trim().is_empty() {
         out.push_str(&format!("Dialogue: 2,{},{},Mark,,0,0,0,,{}\n", ts(0.0), ts(dur), esc(c.watermark)));
@@ -196,6 +222,16 @@ pub fn srt(segments: &[Segment], clip_start: f64, clip_end: f64) -> String {
 mod tests {
     use super::*;
     use crate::model::Word;
+    #[test]
+    fn long_rtl_hooks_break_into_even_lines() {
+        let t = "شاخ تنے سے کٹ جائے تو سوکھ جاتی ہے، آپ کس سے جڑے ہیں؟";
+        let out = balance(t, 30);
+        let lines: Vec<&str> = out.split("\\N").collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| l.chars().count() <= 30), "{out}");
+        assert_eq!(lines.join(" "), t);
+        assert_eq!(balance("short", 30), "short");
+    }
     #[test]
     fn karaoke_lines() {
         let segs = vec![Segment { start: 10.0, end: 12.0, text: "sabr is niet wachten".into(), words: vec![Word { w: "sabr".into(), s: 10.0, e: 10.4 }, Word { w: "is".into(), s: 10.5, e: 10.7 }, Word { w: "niet".into(), s: 10.8, e: 11.1 }, Word { w: "wachten".into(), s: 11.2, e: 12.0 }] }];

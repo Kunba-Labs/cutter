@@ -469,13 +469,35 @@ pub fn render(r: &RenderSpec, mut on_progress: impl FnMut(f64, &str), mut on_spa
 /// One frame at `t`, cropped like the reel, as JPEG.
 /// One frame at `t`, cropped like the reel, lightly sharpened, with the title burned in when `ass` is given.
 #[allow(clippy::too_many_arguments)]
-pub fn cover(src: &Path, t: f64, out: &Path, src_w: i64, src_h: i64, width: i64, height: i64, cx: f64, cy: f64, z: f64, ass: Option<&Path>) -> Result<(), String> {
-    let mut vf = format!("{},scale={}:{}:flags=lanczos,unsharp=5:5:0.6:5:5:0.0", crop_filter_z(src_w, src_h, width, height, cx, cy, z), width, height);
+pub fn cover(src: &Path, t: f64, out: &Path, src_w: i64, src_h: i64, width: i64, height: i64, cx: f64, cy: f64, z: f64, ass: Option<&Path>, data_dir: Option<&Path>) -> Result<(), String> {
+    let crop = crop_filter_z(src_w, src_h, width, height, cx, cy, z);
+    let ff = || {
+        let mut c = Command::new(crate::tools::ffmpeg_bin());
+        c.args(["-y", "-hide_banner", "-loglevel", "error"]);
+        c
+    };
+    // Super resolution first when this Mac has it: the crop at source size, 4× by the model, then down
+    // to the format (a lighter sharpen, the detail is real). Otherwise lanczos and a stronger sharpen.
+    let raw = out.with_extension("src.png");
+    let big = out.with_extension("big.png");
+    let up = data_dir.is_some_and(|d| {
+        let ok = crate::tools::run(ff().args(["-ss", &format!("{t:.3}")]).arg("-i").arg(src).args(["-frames:v", "1", "-vf", &crop]).arg(&raw))
+            .and_then(|_| crate::faces::upscale(d, &raw, &big))
+            .map_err(|e| log::warn!("cover super resolution: {e}; lanczos instead"))
+            .is_ok();
+        let _ = std::fs::remove_file(&raw);
+        ok
+    });
+    let mut vf = if up { format!("scale={width}:{height}:flags=lanczos,unsharp=5:5:0.3:5:5:0.0") } else { format!("{crop},scale={width}:{height}:flags=lanczos,unsharp=5:5:0.6:5:5:0.0") };
     if let Some(a) = ass {
         vf.push(',');
         vf.push_str(&ass_filter(a));
     }
-    crate::tools::run(Command::new(crate::tools::ffmpeg_bin()).args(["-y", "-hide_banner", "-loglevel", "error", "-ss", &format!("{t:.3}")]).arg("-i").arg(src).args(["-frames:v", "1", "-vf", &vf, "-q:v", "2"]).arg(out)).map(|_| ())
+    let mut cmd = ff();
+    if up { cmd.arg("-i").arg(&big) } else { cmd.args(["-ss", &format!("{t:.3}")]).arg("-i").arg(src) };
+    let res = crate::tools::run(cmd.args(["-frames:v", "1", "-vf", &vf, "-q:v", "2"]).arg(out)).map(|_| ());
+    let _ = std::fs::remove_file(&big);
+    res
 }
 
 /// The sharpest frame in each of `n` equal windows of the cut (mean Sobel edge strength at 4 fps
@@ -515,12 +537,12 @@ pub fn sharp_times(src: &Path, start: f64, end: f64, src_w: i64, src_h: i64, wid
 /// Nine frames across the cut, cropped like the reel, tiled 3×3 and numbered, for the brain
 /// to choose a cover from. Returns the sheet and the source time of each numbered frame.
 #[allow(clippy::too_many_arguments)]
-pub fn cover_sheet(src: &Path, start: f64, end: f64, dir: &Path, src_w: i64, src_h: i64, width: i64, height: i64, cx: f64, cy: f64, z: f64) -> Result<(std::path::PathBuf, Vec<f64>), String> {
+pub fn cover_sheet(src: &Path, start: f64, end: f64, dir: &Path, src_w: i64, src_h: i64, width: i64, height: i64, cx: f64, cy: f64, z: f64, still: Option<Vec<f64>>) -> Result<(std::path::PathBuf, Vec<f64>), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let n = 9usize;
     let span = (end - start).max(0.5);
     let pad = (span * 0.08).min(0.5);
-    let times: Vec<f64> = sharp_times(src, start, end, src_w, src_h, width, height, cx, cy, z, n).unwrap_or_else(|e| {
+    let times: Vec<f64> = still.filter(|t| t.len() == n).map_or_else(|| sharp_times(src, start, end, src_w, src_h, width, height, cx, cy, z, n), Ok).unwrap_or_else(|e| {
         log::warn!("sharpness pass: {e}; even spacing instead");
         (0..n).map(|i| start + pad + (span - 2.0 * pad) * (i as f64 + 0.5) / n as f64).collect()
     });

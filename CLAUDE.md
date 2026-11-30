@@ -123,8 +123,11 @@ Data: `~/Library/Application Support/com.cuttar.desktop[.dev]/` — `cuttar.sqli
   path in the prompt) and answers `{"frame": n}`. The time lands on `candidate.cover_t`; other
   formats reuse it, a later render job of the same reel waits instead of asking again. The sheet
   stays beside the reel as `cover-sheet.jpg`. Fallback on any error: one second in. The nine
-  frames are the sharpest in nine windows of the cut (`ffmpeg::sharp_times`, mean Sobel edge
-  strength at 4 fps over the crop). The cover carries the title at 1.5× the reel's title size
+  frames are the speaker's steadiest moments in nine windows of the cut (`faces::cover_times`: Vision
+  capture quality of the face nearest the crop centre minus 3× how much it moves in 0.1 s); when the
+  speaker is hardly in view, the sharpest (`ffmpeg::sharp_times`, mean Sobel edge strength). The cover
+  image is the crop enlarged 4× by VideoToolbox super resolution (`tools/upscale.swift`, macOS 26+,
+  model downloads once), then scaled to the format; without it, lanczos and a stronger sharpen. The cover carries the title at 1.5× the reel's title size
   (`captions::cover`). `covers` redoes cover images without re-encoding; `pick_cover` forgets the
   frame and renders the reel again ("New cover" on the Reels screen).
 - **Post targets, not channels.** `targets` table: kind youtube | instagram | tiktok | facebook |

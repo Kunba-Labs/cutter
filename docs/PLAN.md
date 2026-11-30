@@ -71,6 +71,7 @@ Still open from the review: a template stores the logo, end card and caption sty
 ## Decisions 2026-11-30 (speaker framing)
 
 - Face-tracked crop built: Vision finds the faces, the one that talks is the centre, one centre per camera shot. On two-person stages the fixed centre cut the speaker in half.
+- Covers come from steady frames: Vision capture quality and face motion pick the nine candidates, and the chosen frame is enlarged by VideoToolbox super resolution. The sharpest-edges pick chose mid-word frames with motion blur.
 
 ## Open questions for Waseem
 

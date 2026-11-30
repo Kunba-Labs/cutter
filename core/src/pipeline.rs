@@ -92,7 +92,9 @@ fn pick_cover(lib: &Library, job: &Job, s: &Settings, c: &Candidate, video: &Pat
     let (sw, sh, w, h, cx, cy, cz) = g;
     let need_title = c.cover_title.trim().is_empty();
     let picked = (|| -> Result<(f64, Option<String>), String> {
-        let (sheet, times) = ffmpeg::cover_sheet(video, c.start, c.end, tmp, sw, sh, w, h, cx, cy, cz)?;
+        lib.job_progress(&job.id, 0.97, "finding steady frames for the cover");
+        let still = faces::cover_times(&lib.data_dir, video, &c.crop, c.start, c.end, 9).map_err(|e| log::warn!("steady frames for {}: {e}; sharpest instead", c.id)).ok();
+        let (sheet, times) = ffmpeg::cover_sheet(video, c.start, c.end, tmp, sw, sh, w, h, cx, cy, cz, still)?;
         let t: Option<Transcript> = lib.get("transcripts", &c.source_id);
         let spoken = t.as_ref().map(|t| t.segments.iter().filter(|g| g.end > c.start && g.start < c.end).map(|g| g.text.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default();
         let language = t.as_ref().map(|t| t.language.clone()).unwrap_or_default();
@@ -207,7 +209,7 @@ pub fn make_cover(lib: &Library, c: &Candidate, format: &str) -> Result<PathBuf,
     std::fs::write(&ass, captions::cover(&reel_style(&s, c), w, h, extra, &language, title, &s.channel_name)).map_err(|e| e.to_string())?;
     let out = dir.join(format!("{format}-cover.jpg"));
     let t = c.cover_t.unwrap_or(c.start + 1.0);
-    ffmpeg::cover(&video, t, &out, sw, sh, w, h, faces::x_at(&c.crop, t), cy, cz, Some(&ass))?;
+    ffmpeg::cover(&video, t, &out, sw, sh, w, h, faces::x_at(&c.crop, t), cy, cz, Some(&ass), Some(&lib.data_dir))?;
     Ok(out)
 }
 

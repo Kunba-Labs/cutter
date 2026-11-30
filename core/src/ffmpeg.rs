@@ -149,15 +149,27 @@ pub fn crop_filter(sw: i64, sh: i64, tw: i64, th: i64, cx: f64, cy: f64) -> Stri
 
 /// Same, zoomed in by `z` (1 = the largest window that fits, 2 = half of it).
 pub fn crop_filter_z(sw: i64, sh: i64, tw: i64, th: i64, cx: f64, cy: f64, z: f64) -> String {
+    crop_filter_shots(sw, sh, tw, th, cx, cy, z, &[], 0.0)
+}
+
+/// Same, with the centre per camera shot: `shots` = (source time it starts, cx). The input was
+/// seeked to `offset`, so the filter's `t` counts from there. No shots = `cx` throughout.
+#[allow(clippy::too_many_arguments)]
+pub fn crop_filter_shots(sw: i64, sh: i64, tw: i64, th: i64, cx: f64, cy: f64, z: f64, shots: &[(f64, f64)], offset: f64) -> String {
     let z = z.clamp(1.0, 4.0);
     let target = tw as f64 / th as f64;
     let source = sw as f64 / sh as f64;
     let (cw, ch) = if source > target { (sh as f64 * target, sh as f64) } else { (sw as f64, sw as f64 / target) };
     let cw = ((cw / z).round() as i64 / 2) * 2;
     let ch = ((ch / z).round() as i64 / 2) * 2;
-    let x = ((cx * sw as f64) - cw as f64 / 2.0).round().clamp(0.0, (sw - cw) as f64) as i64;
+    let px = |cx: f64| ((cx * sw as f64) - cw as f64 / 2.0).round().clamp(0.0, (sw - cw) as f64) as i64;
     let y = ((cy * sh as f64) - ch as f64 / 2.0).round().clamp(0.0, (sh - ch) as f64) as i64;
-    format!("crop={cw}:{ch}:{x}:{y}")
+    let Some(last) = shots.last() else { return format!("crop={cw}:{ch}:{}:{y}", px(cx)) };
+    let mut x = px(last.1).to_string();
+    for w in shots.windows(2).rev() {
+        x = format!("if(lt(t,{:.3}),{},{x})", w[1].0 - offset, px(w[0].1));
+    }
+    if shots.len() == 1 { format!("crop={cw}:{ch}:{x}:{y}") } else { format!("crop={cw}:{ch}:'{x}':{y}") }
 }
 
 pub struct RenderSpec<'a> {
@@ -172,6 +184,8 @@ pub struct RenderSpec<'a> {
     pub crop_x: f64,
     pub crop_y: f64,
     pub crop_z: f64,
+    /// (source time, cx) per camera shot; empty = `crop_x` throughout.
+    pub crop_shots: &'a [(f64, f64)],
     pub ass: Option<&'a Path>,
     /// The punchline played first, then the transition into the cut.
     pub intro: Option<Intro<'a>>,
@@ -356,8 +370,8 @@ pub fn render(r: &RenderSpec, mut on_progress: impl FnMut(f64, &str), mut on_spa
     let fps = if r.fps > 1.0 { r.fps.min(60.0) } else { 30.0 };
     let fps_s = format!("{fps:.3}");
     let (w, h) = (r.width, r.height);
-    let base = format!("{},scale={w}:{h}:flags=lanczos,setsar=1,fps={fps_s},format=yuv420p,settb=AVTB", crop_filter_z(r.src_w, r.src_h, w, h, r.crop_x, r.crop_y, r.crop_z));
-    let with_ass = |a: Option<&Path>| match a { Some(a) => format!("{base},{}", ass_filter(a)), None => base.clone() };
+    let base = |off: f64| format!("{},scale={w}:{h}:flags=lanczos,setsar=1,fps={fps_s},format=yuv420p,settb=AVTB", crop_filter_shots(r.src_w, r.src_h, w, h, r.crop_x, r.crop_y, r.crop_z, r.crop_shots, off));
+    let with_ass = |a: Option<&Path>, off: f64| match a { Some(a) => format!("{},{}", base(off), ass_filter(a)), None => base(off) };
     let pcm = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
     let (tx, tx_d) = r.intro.as_ref().map(|i| transition(i.transition)).unwrap_or((None, 0.0));
     let card_s = r.end_card.map(|(_, s)| s).unwrap_or(0.0);
@@ -376,14 +390,14 @@ pub fn render(r: &RenderSpec, mut on_progress: impl FnMut(f64, &str), mut on_spa
         let mut fc: Vec<String> = Vec::new();
         // The cut, and its sound (a silent track stands in when the source has none).
         let m = input(&mut cmd, vec!["-ss".into(), format!("{:.3}", r.start), "-to".into(), format!("{:.3}", r.end), "-i".into(), src.clone()]);
-        fc.push(format!("[{m}:v]{}[mv]", with_ass(r.ass)));
+        fc.push(format!("[{m}:v]{}[mv]", with_ass(r.ass, r.start)));
         let ma = if r.has_audio { m } else { input(&mut cmd, silent(dur)) };
         fc.push(format!("[{ma}:a]{pcm}[ma]"));
         let (mut v, mut a) = ("mv".to_string(), "ma".to_string());
         if let Some(i) = &r.intro {
             let p = (i.end - i.start).max(0.5);
             let k = input(&mut cmd, vec!["-ss".into(), format!("{:.3}", i.start), "-to".into(), format!("{:.3}", i.end), "-i".into(), src.clone()]);
-            fc.push(format!("[{k}:v]{}[iv]", with_ass(i.ass)));
+            fc.push(format!("[{k}:v]{}[iv]", with_ass(i.ass, i.start)));
             let ka = if r.has_audio { k } else { input(&mut cmd, silent(p)) };
             fc.push(format!("[{ka}:a]{pcm}[ia]"));
             match tx {
@@ -709,7 +723,7 @@ mod tests {
         assert!(ok(&["-f", "lavfi", "-i", "color=red@0.5:s=200x80,format=rgba", "-frames:v", "1", logo.to_str().unwrap()]));
         assert!(ok(&["-f", "lavfi", "-i", "color=blue:s=1080x1920", "-frames:v", "1", card.to_str().unwrap()]));
         let out = d.path().join("out.mp4");
-        let spec = RenderSpec { src: &src, start: 2.0, end: 6.0, out: &out, width: 1080, height: 1920, src_w: 640, src_h: 360, crop_x: 0.5, crop_y: 0.5, crop_z: 1.0, ass: None, intro: Some(Intro { start: 8.0, end: 10.0, ass: None, transition: "swoosh" }), logo: Some(LogoSpec { path: &logo, x: 1.0, y: 0.0, size: 0.2, opacity: 0.8, on_card: true }), end_card: Some((&card, 1.0)), music: Some((&src, 0.3)), tail: 0.0, music_on_card: false, loudness: -11.0, has_audio: true, fps: 30.0, quality: "fast" };
+        let spec = RenderSpec { src: &src, start: 2.0, end: 6.0, out: &out, width: 1080, height: 1920, src_w: 640, src_h: 360, crop_x: 0.5, crop_y: 0.5, crop_z: 1.0, crop_shots: &[(0.0, 0.3), (4.0, 0.7)], ass: None, intro: Some(Intro { start: 8.0, end: 10.0, ass: None, transition: "swoosh" }), logo: Some(LogoSpec { path: &logo, x: 1.0, y: 0.0, size: 0.2, opacity: 0.8, on_card: true }), end_card: Some((&card, 1.0)), music: Some((&src, 0.3)), tail: 0.0, music_on_card: false, loudness: -11.0, has_audio: true, fps: 30.0, quality: "fast" };
         render(&spec, |_, _| {}, |_| {}).unwrap();
         let p = probe(&out).unwrap();
         let want = total_seconds(2.0, 6.0, Some((8.0, 10.0, "swoosh")), 1.0);
@@ -755,6 +769,9 @@ mod tests {
         assert_eq!(format_spec("tiktok").2, 0.08);
         assert_eq!(crop_filter_z(1920, 1080, 1080, 1920, 0.5, 0.5, 2.0), "crop=304:540:808:270");
         assert_eq!(crop_filter_z(1920, 1080, 1080, 1920, 0.5, 0.0, 2.0), "crop=304:540:808:0");
+        // Per shot, counted from the seek point; the edges still clamp.
+        assert_eq!(crop_filter_shots(1920, 1080, 1080, 1920, 0.5, 0.5, 1.0, &[(100.0, 0.3)], 100.0), "crop=608:1080:272:0");
+        assert_eq!(crop_filter_shots(1920, 1080, 1080, 1920, 0.5, 0.5, 1.0, &[(100.0, 0.0), (104.0, 0.7), (110.0, 1.0)], 101.0), "crop=608:1080:'if(lt(t,3.000),0,if(lt(t,9.000),1040,1312))':0");
         let lines = vec!["Begint zo".to_string(), "Tafsir".to_string(), "vrijdag".to_string()];
         let a = waiting_ass(&WaitingSpec { poster: Path::new("p.png"), out: Path::new("o.mp4"), width: 1920, height: 1080, lines: &lines, countdown_from: Some(3725), loop_s: 3, font: "Helvetica" }, true);
         assert!(a.contains("Count,,0,0,0,,1:02:05") && a.contains("Count,,0,0,0,,1:02:03") && a.contains("Title,,0,0,0,,Tafsir"));

@@ -68,6 +68,10 @@ Decided one by one with Waseem:
 
 Still open from the review: a template stores the logo, end card and caption style by reference, so a later change to those changes every reel on the template. The save hint does not say so yet.
 
+## Decisions 2026-11-30 (speaker framing)
+
+- Face-tracked crop built: Vision finds the faces, the one that talks is the centre, one centre per camera shot. On two-person stages the fixed centre cut the speaker in half.
+
 ## Open questions for Waseem
 
 - Waiting video: burned countdown (render on the day) vs live clock in OBS — default burned.

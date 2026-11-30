@@ -111,6 +111,13 @@ Data: `~/Library/Application Support/com.cuttar.desktop[.dev]/` — `cuttar.sqli
   play (VP9, AV1, above 1080p, Opus) gets `preview.mp4`, a 1080p H.264 copy; the UI plays
   `previewPath || videoPath`, renders read the original. `redownload` refetches and keeps
   transcript, reels and edits (old file parked as `source.prev.mp4` until the new one lands).
+- **The crop follows the speaker** (`faces.rs`). The first render of a reel samples it every 0.5 s with
+  macOS Vision (`tools/faces.swift`, compiled by swiftc into `<data>/faces` on first use) and finds the
+  camera cuts with ffmpeg's scene score. Per shot, the face whose lips move most is the speaker, so a
+  two-person stage frames the speaker, not the gap. The result lands on `candidate.crop` as
+  `{x: median, shots: [[t, x]…], range}`; the render turns the shots into a per-frame crop expression
+  (`ffmpeg::crop_filter_shots`). A crop dragged or zoomed by hand has `y` and wins; "reset" clears it
+  back to auto. A trim outside `range` finds the speaker again. Audience cutaways get whichever face moves.
 - **Covers are chosen, not taken at +1 s.** The first render of a reel tiles nine numbered frames
   of the cut (`ffmpeg::cover_sheet`), the brain reads the sheet (both claude and ollama take a file
   path in the prompt) and answers `{"frame": n}`. The time lands on `candidate.cover_t`; other

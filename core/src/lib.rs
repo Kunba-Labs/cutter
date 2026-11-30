@@ -5,6 +5,7 @@ pub mod applog;
 pub mod brain;
 pub mod captions;
 pub mod db;
+pub mod faces;
 pub mod ffmpeg;
 pub mod mcp;
 pub mod model;

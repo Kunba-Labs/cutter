@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::model::*;
-use crate::{brain, captions, ffmpeg, posters, whisper, youtube, ytdlp, Library};
+use crate::{brain, captions, faces, ffmpeg, posters, whisper, youtube, ytdlp, Library};
 
 pub fn worker(lib: Arc<Library>) {
     loop {
@@ -198,7 +198,7 @@ pub fn make_cover(lib: &Library, c: &Candidate, format: &str) -> Result<PathBuf,
     let video = PathBuf::from(src.video_path.clone().ok_or("no video")?);
     let (w, h, extra) = ffmpeg::format_spec(format);
     let (sw, sh) = (src.meta["width"].as_i64().unwrap_or(1920), src.meta["height"].as_i64().unwrap_or(1080));
-    let (cx, cy, cz) = (c.crop["x"].as_f64().unwrap_or(0.5), c.crop["y"].as_f64().unwrap_or(0.5), c.crop["z"].as_f64().unwrap_or(1.0));
+    let (cy, cz) = (c.crop["y"].as_f64().unwrap_or(0.5), c.crop["z"].as_f64().unwrap_or(1.0));
     let dir = PathBuf::from(&src.folder).join(slug(&c.title));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let language = lib.get::<Transcript>("transcripts", &src.id).map(|t| t.language).unwrap_or_default();
@@ -206,7 +206,8 @@ pub fn make_cover(lib: &Library, c: &Candidate, format: &str) -> Result<PathBuf,
     let ass = dir.join(format!("{format}-cover.ass"));
     std::fs::write(&ass, captions::cover(&reel_style(&s, c), w, h, extra, &language, title, &s.channel_name)).map_err(|e| e.to_string())?;
     let out = dir.join(format!("{format}-cover.jpg"));
-    ffmpeg::cover(&video, c.cover_t.unwrap_or(c.start + 1.0), &out, sw, sh, w, h, cx, cy, cz, Some(&ass))?;
+    let t = c.cover_t.unwrap_or(c.start + 1.0);
+    ffmpeg::cover(&video, t, &out, sw, sh, w, h, faces::x_at(&c.crop, t), cy, cz, Some(&ass))?;
     Ok(out)
 }
 
@@ -476,6 +477,30 @@ fn detect(lib: &Library, job: &Job) -> Result<Value, String> {
     Ok(json!({ "message": format!("{n} candidates") }))
 }
 
+/// Centre the crop on the speaker, once per reel and again when a trim leaves the range it was found
+/// for. A crop placed by hand (it has `y`) is left alone; on a failure the crop stays as it is.
+fn frame_speaker(lib: &Library, job: &Job, c: Candidate, video: &Path, pl: &Plan) -> Candidate {
+    let (a, b) = pl.intro.as_ref().map_or((pl.start, pl.end), |(i0, i1, _)| (pl.start.min(*i0), pl.end.max(*i1)));
+    let r = &c.crop["range"];
+    let covered = r[0].as_f64().is_some_and(|x| x <= a + 0.01) && r[1].as_f64().is_some_and(|x| x >= b - 0.01);
+    if !c.crop["y"].is_null() || covered {
+        return c;
+    }
+    lib.job_progress(&job.id, 0.0, "finding the speaker");
+    match faces::detect(&lib.data_dir, video, a, b) {
+        Ok(crop) => {
+            let mut cc = lib.get::<Candidate>("candidates", &c.id).unwrap_or(c);
+            cc.crop = crop;
+            lib.save_candidate(&mut cc);
+            cc
+        }
+        Err(e) => {
+            lib.job_log(&job.id, &format!("speaker framing: {e}"));
+            c
+        }
+    }
+}
+
 fn render(lib: &Library, job: &Job) -> Result<Value, String> {
     let c: Candidate = lib.get("candidates", &job.ref_id).ok_or("candidate is gone")?;
     let src = source(lib, &c.source_id)?;
@@ -493,6 +518,8 @@ fn render(lib: &Library, job: &Job) -> Result<Value, String> {
     let track_path = track.as_ref().and_then(|t| t.path.clone()).map(PathBuf::from);
     let pl = plan(&s, &c, src.duration, &format, track.is_some());
     let (start, end) = (pl.start, pl.end);
+    let c = frame_speaker(lib, job, c, &video, &pl);
+    let shots = faces::stored(&c.crop);
     let clean = format == "clean";
     // A logo that is on but whose file moved must not render quietly without it.
     if !clean && pl.logo.is_none() && c.logo["on"].as_bool().unwrap_or(s.logo.enabled) && !s.logo.path.is_empty() {
@@ -526,7 +553,7 @@ fn render(lib: &Library, job: &Job) -> Result<Value, String> {
     // The level is against the speech: the lecture's and the track's measured loudness set the gain.
     let music = track_path.as_deref().map(|p| (p, ffmpeg::music_gain(c.music_volume.unwrap_or(s.music_volume), src.meta["lufs"].as_f64(), track.as_ref().and_then(|t| t.lufs))));
     let res = ffmpeg::render(
-        &ffmpeg::RenderSpec { src: &video, start, end, out: &out, width: w, height: h, src_w: sw, src_h: sh, crop_x: c.crop["x"].as_f64().unwrap_or(0.5), crop_y: c.crop["y"].as_f64().unwrap_or(0.5), crop_z: c.crop["z"].as_f64().unwrap_or(1.0), ass: ass.as_deref(), intro, logo, end_card, music, tail: pl.tail, music_on_card: s.end_card.music, loudness: c.loudness.unwrap_or(s.loudness), has_audio, fps: src.meta["fps"].as_f64().unwrap_or(30.0), quality: &s.render_quality },
+        &ffmpeg::RenderSpec { src: &video, start, end, out: &out, width: w, height: h, src_w: sw, src_h: sh, crop_x: c.crop["x"].as_f64().unwrap_or(0.5), crop_y: c.crop["y"].as_f64().unwrap_or(0.5), crop_z: c.crop["z"].as_f64().unwrap_or(1.0), crop_shots: &shots, ass: ass.as_deref(), intro, logo, end_card, music, tail: pl.tail, music_on_card: s.end_card.music, loudness: c.loudness.unwrap_or(s.loudness), has_audio, fps: src.meta["fps"].as_f64().unwrap_or(30.0), quality: &s.render_quality },
         |p, m| lib.job_progress(&jid, p, m),
         |pid| lib.register_child(&jid, pid),
     );
